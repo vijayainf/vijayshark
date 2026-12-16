@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ims-copilot
+  labels:
+    app.kubernetes.io/part-of: ims-copilot
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ims-copilot-config
+  namespace: ims-copilot
+data:
+  IMS_COPILOT_CAPTURES_DIR: "/data/captures"
+  IMS_COPILOT_ELASTICSEARCH_URL: "http://elasticsearch:9200"
+  IMS_COPILOT_REDIS_URL: "redis://redis:6379/0"
+  IMS_COPILOT_CELERY_BROKER_URL: "redis://redis:6379/1"
+  IMS_COPILOT_CELERY_RESULT_BACKEND: "redis://redis:6379/2"
+  IMS_COPILOT_STREAM_BATCH_SIZE: "2000"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ims-copilot-secrets
+  namespace: ims-copilot
+type: Opaque
+stringData:
+  POSTGRES_USER: "imscopilot"
+  POSTGRES_PASSWORD: "change-me-in-production"
+  POSTGRES_DB: "imscopilot"
+  IMS_COPILOT_DATABASE_URL: "postgresql+asyncpg://imscopilot:change-me-in-production@postgres:5432/imscopilot"
+  IMS_COPILOT_SYNC_DATABASE_URL: "postgresql+psycopg://imscopilot:change-me-in-production@postgres:5432/imscopilot"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ims-captures-rwx-pvc
+  namespace: ims-copilot
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 500Gi

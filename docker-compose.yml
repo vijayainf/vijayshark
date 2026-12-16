@@ -1,0 +1,111 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: ims-copilot-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-imscopilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-imscopilot}
+      POSTGRES_DB: ${POSTGRES_DB:-imscopilot}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imscopilot -d imscopilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: ims-copilot-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: ims-copilot-es
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms1g -Xmx1g
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost:9200/_cluster/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.backend
+    container_name: ims-copilot-api
+    environment:
+      IMS_COPILOT_DATABASE_URL: postgresql+asyncpg://imscopilot:imscopilot@postgres:5432/imscopilot
+      IMS_COPILOT_SYNC_DATABASE_URL: postgresql+psycopg://imscopilot:imscopilot@postgres:5432/imscopilot
+      IMS_COPILOT_REDIS_URL: redis://redis:6379/0
+      IMS_COPILOT_CELERY_BROKER_URL: redis://redis:6379/1
+      IMS_COPILOT_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      IMS_COPILOT_ELASTICSEARCH_URL: http://elasticsearch:9200
+      IMS_COPILOT_CAPTURES_DIR: /data/captures
+    ports:
+      - "8000:8000"
+    volumes:
+      - captures_data:/data/captures
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.backend
+    command: celery -A app.workers.celery_app worker --loglevel=INFO --concurrency=4
+    environment:
+      IMS_COPILOT_DATABASE_URL: postgresql+asyncpg://imscopilot:imscopilot@postgres:5432/imscopilot
+      IMS_COPILOT_SYNC_DATABASE_URL: postgresql+psycopg://imscopilot:imscopilot@postgres:5432/imscopilot
+      IMS_COPILOT_REDIS_URL: redis://redis:6379/0
+      IMS_COPILOT_CELERY_BROKER_URL: redis://redis:6379/1
+      IMS_COPILOT_CELERY_RESULT_BACKEND: redis://redis:6379/2
+      IMS_COPILOT_ELASTICSEARCH_URL: http://elasticsearch:9200
+      IMS_COPILOT_CAPTURES_DIR: /data/captures
+    volumes:
+      - captures_data:/data/captures
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.frontend
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8000/api/v1
+    container_name: ims-copilot-frontend
+    ports:
+      - "3000:3000"
+    depends_on:
+      - api
+
+volumes:
+  pg_data:
+  redis_data:
+  es_data:
+  captures_data:

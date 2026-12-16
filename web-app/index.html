@@ -1,0 +1,2049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>vijayshark — AT&amp;T IMS Packet &amp; 3GPP Protocol Analyzer</title>
+  <style>
+    :root {
+      --att-navy: #06182e;
+      --att-navy-2: #0c2647;
+      --att-blue: #0057b8;
+      --att-cyan: #00a8e0;
+      --bg-canvas: #eef3f8;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f7fafd;
+      --border: #d0dbe7;
+      --border-strong: #b4c4d6;
+      --text-main: #0f1f33;
+      --text-muted: #52657a;
+      --ok-bg: #e7f7ef;
+      --ok-fg: #0b6e3d;
+      --err-bg: #fdebec;
+      --err-fg: #b4232c;
+      --warn-bg: #fff5e5;
+      --warn-fg: #9a5b00;
+      --diam-bg: #f1ecfe;
+      --diam-fg: #5b2dc4;
+      --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+      --sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg-canvas);
+      color: var(--text-main);
+      font-family: var(--sans);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .mono { font-family: var(--mono); }
+    .hidden { display: none !important; }
+
+    /* Top Carrier Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: linear-gradient(90deg, var(--att-navy) 0%, var(--att-navy-2) 60%, #093566 100%);
+      color: #fff;
+      border-bottom: 3px solid var(--att-cyan);
+      box-shadow: 0 2px 10px rgba(6, 24, 46, 0.25);
+    }
+    .topbar-inner {
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 0 18px;
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      color: #ffffff;
+      line-height: 1.1;
+    }
+    .brand-sub {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.3px;
+      color: var(--att-cyan);
+      font-weight: 700;
+    }
+    .nav-tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .nav-tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: #c7d9ee;
+      padding: 7px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .nav-tab:hover {
+      background: rgba(0, 168, 224, 0.14);
+      color: #ffffff;
+    }
+    .nav-tab.active {
+      background: var(--att-cyan);
+      color: #031528;
+      font-weight: 700;
+      box-shadow: 0 1px 4px rgba(0, 168, 224, 0.4);
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(0, 168, 224, 0.35);
+      color: #dff4ff;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #22c55e;
+      display: inline-block;
+    }
+    .dot.amber { background: #f59e0b; }
+
+    /* Layout Container */
+    .workspace {
+      max-width: 1520px;
+      margin: 0 auto;
+      padding: 16px 18px 32px;
+      display: grid;
+      grid-template-columns: 1fr 370px;
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 1180px) {
+      .workspace { grid-template-columns: 1fr; }
+    }
+
+    /* Cards & Panels */
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(15, 31, 51, 0.05);
+      overflow: hidden;
+    }
+    .card-header {
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--att-navy);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-body { padding: 14px; }
+
+    /* Buttons & Inputs */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 13px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background: #fff;
+      color: var(--text-main);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:hover { background: #f0f5fa; }
+    .btn-primary {
+      background: var(--att-blue);
+      border-color: var(--att-blue);
+      color: #fff;
+    }
+    .btn-primary:hover { background: #004694; }
+    .btn-cyan {
+      background: var(--att-cyan);
+      border-color: var(--att-cyan);
+      color: #03192e;
+    }
+    .btn-cyan:hover { background: #0095c7; }
+    .btn-danger {
+      background: #b4232c;
+      border-color: #b4232c;
+      color: #fff;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .input, .select {
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--text-main);
+      background: #fff;
+    }
+    .input:focus, .select:focus {
+      outline: none;
+      border-color: var(--att-cyan);
+      box-shadow: 0 0 0 2px rgba(0, 168, 224, 0.2);
+    }
+
+    /* KPI Grid */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .kpi {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--att-cyan);
+      border-radius: 7px;
+      padding: 10px 12px;
+    }
+    .kpi.ok { border-left-color: #16a34a; }
+    .kpi.err { border-left-color: #dc2626; }
+    .kpi.diam { border-left-color: #7c3aed; }
+    .kpi-label { font-size: 11px; color: var(--text-muted); font-weight: 600; text-transform: uppercase; }
+    .kpi-val { font-size: 22px; font-weight: 800; color: var(--att-navy); margin-top: 2px; }
+    .kpi-sub { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; max-height: 440px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: #eaf1f8;
+      color: var(--att-navy);
+      font-weight: 700;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border-strong);
+      white-space: nowrap;
+    }
+    tbody td {
+      padding: 7px 10px;
+      border-bottom: 1px solid #e7eef5;
+      vertical-align: top;
+    }
+    tbody tr:hover { background: #f2f8fd; cursor: pointer; }
+    tbody tr.selected { background: #dceeff; }
+    tbody tr.row-err { background: #fff5f5; }
+    tbody tr.row-err:hover { background: #ffe4e6; }
+
+    /* Badges */
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .b-ok { background: var(--ok-bg); color: var(--ok-fg); }
+    .b-err { background: var(--err-bg); color: var(--err-fg); }
+    .b-warn { background: var(--warn-bg); color: var(--warn-fg); }
+    .b-diam { background: var(--diam-bg); color: var(--diam-fg); }
+    .b-sip { background: #e1f2ff; color: #0057b8; }
+    .b-proto { background: #eef2f6; color: #334155; }
+
+    /* Dropzone */
+    .dropzone {
+      border: 2px dashed var(--att-cyan);
+      background: linear-gradient(180deg, #f5fbff 0%, #ffffff 100%);
+      border-radius: 8px;
+      padding: 22px;
+      text-align: center;
+      transition: all 0.15s;
+    }
+    .dropzone.dragover {
+      background: #e1f5fe;
+      border-color: var(--att-blue);
+    }
+
+    /* Subtabs inside Call Inspector */
+    .subtabs {
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid var(--border);
+      background: #f5f8fc;
+      padding: 6px 12px 0;
+      flex-wrap: wrap;
+    }
+    .subtab {
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid transparent;
+      border-bottom: none;
+      border-radius: 6px 6px 0 0;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+    }
+    .subtab.active {
+      background: #fff;
+      color: var(--att-blue);
+      border-color: var(--border);
+      margin-bottom: -1px;
+    }
+
+    /* Header Key-Value Grid */
+    .hdr-grid {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      font-size: 12px;
+    }
+    .hdr-key {
+      background: #f3f7fb;
+      padding: 6px 10px;
+      font-weight: 700;
+      color: var(--att-navy);
+      border-bottom: 1px solid #e5edf5;
+      border-right: 1px solid #e5edf5;
+      word-break: break-word;
+    }
+    .hdr-val {
+      background: #fff;
+      padding: 6px 10px;
+      font-family: var(--mono);
+      color: #1e293b;
+      border-bottom: 1px solid #e5edf5;
+      word-break: break-all;
+    }
+
+    /* Troubleshooter Sticky Right Dock */
+    .troubleshooter {
+      position: sticky;
+      top: 72px;
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 90px);
+      min-height: 540px;
+    }
+    .chat-log {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      background: #f8fbff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .msg-user {
+      align-self: flex-end;
+      max-width: 88%;
+      background: var(--att-blue);
+      color: #fff;
+      padding: 8px 11px;
+      border-radius: 10px 10px 2px 10px;
+      font-size: 12px;
+    }
+    .msg-bot {
+      align-self: flex-start;
+      max-width: 95%;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--att-cyan);
+      color: var(--text-main);
+      padding: 9px 11px;
+      border-radius: 4px 10px 10px 10px;
+      font-size: 12px;
+      white-space: pre-wrap;
+    }
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding: 8px 10px;
+      background: #eef4fa;
+      border-bottom: 1px solid var(--border);
+    }
+    .chip {
+      border: 1px solid #c2d4e8;
+      background: #fff;
+      color: var(--att-navy);
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip:hover { background: #dff2ff; border-color: var(--att-cyan); }
+
+    /* Ladder Diagram */
+    .ladder-box { overflow-x: auto; padding: 10px; background: #fff; }
+    .ladder-actors {
+      display: grid;
+      gap: 8px;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 8px;
+    }
+    .actor-pill {
+      background: #f0f6fc;
+      border: 1px solid #bfd3ea;
+      border-radius: 6px;
+      padding: 6px 8px;
+      text-align: center;
+    }
+    .actor-pill.fail {
+      background: #fdebec;
+      border-color: #dc2626;
+    }
+    .progress-track {
+      height: 8px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--att-blue), var(--att-cyan));
+      width: 0%;
+      transition: width 0.1s;
+    }
+    pre.code-block {
+      margin: 0;
+      background: #0b192c;
+      color: #e2f1ff;
+      padding: 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.5;
+    }
+    .iface-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .iface-pill {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      display: inline-flex;
+      gap: 6px;
+      align-items: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- AT&T Branded vijayshark Header -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <!-- Custom AT&T Globe SVG Logo -->
+        <svg width="38" height="38" viewBox="0 0 100 100" aria-label="AT&T Logo">
+          <defs>
+            <linearGradient id="attGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stop-color="#38bdf8" />
+              <stop offset="100%" stop-color="#0057b8" />
+            </linearGradient>
+          </defs>
+          <circle cx="50" cy="50" r="46" fill="url(#attGrad)" stroke="#ffffff" stroke-width="3" />
+          <path d="M12,32 Q50,24 88,32 L92,39 Q50,31 8,39 Z" fill="#ffffff" opacity="0.95"/>
+          <path d="M5,48 Q50,41 95,48 L95,55 Q50,48 5,55 Z" fill="#ffffff" opacity="0.95"/>
+          <path d="M9,64 Q50,58 91,64 L87,71 Q50,65 13,71 Z" fill="#ffffff" opacity="0.95"/>
+          <path d="M22,79 Q50,75 78,79 L72,85 Q50,81 28,85 Z" fill="#ffffff" opacity="0.95"/>
+        </svg>
+        <div>
+          <div class="brand-title">vijayshark</div>
+          <div class="brand-sub">AT&amp;T IMS &amp; 3GPP Protocol Workbench</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs">
+        <button class="nav-tab active" id="nav-capture" onclick="switchTab('capture')">1. Live Capture</button>
+        <button class="nav-tab" id="nav-import" onclick="switchTab('import')">2. Import PCAP / Stream</button>
+        <button class="nav-tab" id="nav-analysis" onclick="switchTab('analysis')">3. IMS Call Analysis</button>
+        <button class="nav-tab" id="nav-codes" onclick="switchTab('codes')">4. Codes &amp; 3GPP Info</button>
+        <button class="nav-tab" id="nav-diagrams" onclick="switchTab('diagrams')">5. Diagram Flows</button>
+        <button class="nav-tab" id="nav-topology" onclick="switchTab('topology')">6. Topology</button>
+      </nav>
+
+      <div class="status-pill" id="agent-status-pill">
+        <span class="dot amber" id="agent-dot"></span>
+        <span id="agent-status-text">Local 3GPP KB Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- LEFT MAIN WORKBENCH -->
+    <div id="main-pane" class="space-y-4">
+
+      <!-- TAB 1: LIVE PACKET CAPTURE (ALL INTERFACES + SAVE PCAP TO PC) -->
+      <section id="tab-capture" class="card">
+        <div class="card-header">
+          <div class="card-title">Live Network Interface Capture &amp; Streaming (Wireshark Mode)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn" onclick="refreshInterfaces()">Detect PC Interfaces</button>
+            <button class="btn btn-primary" id="btn-start-cap" onclick="startLiveCapture()">Start Live Capture</button>
+            <button class="btn btn-danger" id="btn-stop-cap" onclick="stopLiveCapture()" disabled>Stop</button>
+            <button class="btn btn-cyan" onclick="savePacketsAsPcap()">Save Captured .pcap to PC</button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin-bottom:12px;">
+            <div>
+              <label style="display:block;font-size:11px;font-weight:700;margin-bottom:4px;">PC Network Interface (All Interfaces)</label>
+              <select id="live-iface-select" class="select" style="width:100%;">
+                <option value="any">All Interfaces (any / auto)</option>
+              </select>
+            </div>
+            <div>
+              <label style="display:block;font-size:11px;font-weight:700;margin-bottom:4px;">Capture Filter (BPF / Wireshark Filter)</label>
+              <input id="live-bpf" class="input mono" style="width:100%;" value="sip || diameter || rtp || rtcp || tcp || udp || dns || sctp" />
+            </div>
+            <div>
+              <label style="display:block;font-size:11px;font-weight:700;margin-bottom:4px;">Local Capture Bridge (vijayshark_agent.py)</label>
+              <div style="display:flex;gap:6px;">
+                <input id="agent-url" class="input mono" style="width:100%;" value="ws://127.0.0.1:8765" />
+                <button class="btn" onclick="connectAgent()">Connect</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="agent-help-banner" style="background:#f0f7ff;border:1px solid #b6d4f5;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:12px;">
+            <strong>Live NIC Capture Info:</strong> To stream raw packets directly from your Windows Ethernet/Wi-Fi/VPN interfaces like Wireshark, run
+            <code class="mono" style="background:#e2ecf7;padding:2px 6px;border-radius:4px;">python vijayshark_agent.py</code> (requires Python + Wireshark/TShark, zero Docker) and click <strong>Connect</strong>.
+            Any packets captured live or imported can also be saved directly to your PC as a standard <strong>.pcap</strong> file using <strong>Save Captured .pcap to PC</strong>.
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi"><div class="kpi-label">Live Packets Streamed</div><div id="live-pkt-count" class="kpi-val">0</div></div>
+            <div class="kpi ok"><div class="kpi-label">SIP Packets</div><div id="live-sip-count" class="kpi-val">0</div></div>
+            <div class="kpi diam"><div class="kpi-label">Diameter Packets</div><div id="live-diam-count" class="kpi-val">0</div></div>
+            <div class="kpi"><div class="kpi-label">RTP / RTCP / Transport</div><div id="live-other-count" class="kpi-val">0</div></div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>No.</th>
+                  <th>Time (ms)</th>
+                  <th>Protocol</th>
+                  <th>Transport</th>
+                  <th>Source IP:Port</th>
+                  <th>Dest IP:Port</th>
+                  <th>Length</th>
+                  <th>Info / Summary</th>
+                </tr>
+              </thead>
+              <tbody id="live-packets-body">
+                <tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:24px;">Waiting for live capture stream... Click "Detect PC Interfaces" &amp; "Start Live Capture", or use Tab 2 to import a .pcap/.pcapng file.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: IMPORT PCAP / STREAM & WIRESHARK PACKET DISSECTOR -->
+      <section id="tab-import" class="hidden space-y-4">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Import Packet Capture (.pcap / .pcapng) or Inspect Real-Time Stream</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <button class="btn btn-cyan" onclick="savePacketsAsPcap()">Export Filtered / Loaded .pcap</button>
+              <button class="btn" onclick="clearLoadedCapture()">Clear Trace</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div id="dropzone" class="dropzone"
+              ondragover="event.preventDefault(); this.classList.add('dragover')"
+              ondragleave="this.classList.remove('dragover')"
+              ondrop="handleDrop(event)">
+              <input type="file" id="pcap-file" accept=".pcap,.pcapng,.cap" class="hidden" onchange="if(this.files[0]) ingestPcapFile(this.files[0])" />
+              <div style="font-size:14px;font-weight:700;color:var(--att-navy);">Drop a <code>.pcap</code> or <code>.pcapng</code> capture file here</div>
+              <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
+                Streams packets in 4 MB chunks directly from disk without freezing your PC. Supports Ethernet, Linux SLL/SLL2, VLAN, IPv4/IPv6, SIP, SDP, Diameter, RTP, RTCP, DNS, TCP, UDP, SCTP, TLS, HTTP/2.
+              </div>
+              <div style="margin-top:12px;">
+                <button class="btn btn-primary" onclick="document.getElementById('pcap-file').click()">Select .pcap / .pcapng File</button>
+              </div>
+              <div id="import-progress-wrap" class="hidden" style="max-width:520px;margin:14px auto 0;text-align:left;">
+                <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:600;">
+                  <span id="import-filename" class="mono"></span>
+                  <span id="import-stats"></span>
+                </div>
+                <div class="progress-track"><div id="import-bar" class="progress-fill"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Packet Dissector Table + Selected Packet Full Header Tree -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Captured Packets &amp; Protocol Dissector</div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="pkt-proto-filter" class="select" onchange="renderPacketList()">
+                <option value="">All Protocols</option>
+                <option value="SIP">SIP</option>
+                <option value="Diameter">Diameter</option>
+                <option value="RTP">RTP</option>
+                <option value="RTCP">RTCP</option>
+                <option value="DNS">DNS</option>
+                <option value="TCP">TCP</option>
+                <option value="UDP">UDP</option>
+                <option value="SCTP">SCTP</option>
+                <option value="TLS">TLS</option>
+                <option value="HTTP2">HTTP2</option>
+              </select>
+              <input id="pkt-text-filter" class="input" placeholder="Filter IP, Call-ID, URI, Method, Code..." oninput="renderPacketList()" style="width:240px;" />
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:280px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Frame</th>
+                  <th>Rel Time</th>
+                  <th>Protocol</th>
+                  <th>Transport</th>
+                  <th>Source</th>
+                  <th>Destination</th>
+                  <th>Length</th>
+                  <th>Info</th>
+                </tr>
+              </thead>
+              <tbody id="dissector-packet-body">
+                <tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No packets loaded. Import a .pcap/.pcapng file or start a Live Capture.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div style="border-top:2px solid var(--border);padding:12px;background:#f8fbff;">
+            <div style="font-size:12px;font-weight:700;color:var(--att-navy);margin-bottom:8px;">
+              Selected Packet Decoded Headers &amp; Payload Inspector <span id="sel-pkt-label" class="mono" style="color:var(--att-blue);"></span>
+            </div>
+            <div id="sel-pkt-headers" class="hdr-grid">
+              <div class="hdr-key">Status</div><div class="hdr-val">Click any packet row above to inspect full SIP headers, SDP, Diameter AVPs, and L3/L4 fields.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: IMS CALL ANALYSIS (CALL ATTEMPTS, FAILURES, URIS, FULL SIP & DIAMETER HEADERS) -->
+      <section id="tab-analysis" class="hidden space-y-4">
+        <!-- Call Attempt / Failure & Interface Summary -->
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-label">Total Call Attempts</div><div id="sum-attempts" class="kpi-val">0</div><div id="sum-file" class="kpi-sub">No trace</div></div>
+          <div class="kpi ok"><div class="kpi-label">Successful Calls</div><div id="sum-success" class="kpi-val">0</div><div id="sum-rate" class="kpi-sub">0% success</div></div>
+          <div class="kpi err"><div class="kpi-label">Failed Calls</div><div id="sum-failed" class="kpi-val">0</div><div id="sum-failrate" class="kpi-sub">0% failure</div></div>
+          <div class="kpi diam"><div class="kpi-label">Diameter Sessions</div><div id="sum-diam" class="kpi-val">0</div><div class="kpi-sub">Cx / Dx / Rx / Gx / Sh</div></div>
+        </div>
+
+        <!-- Interface & Protocol Packet Counters -->
+        <div class="iface-strip" id="iface-counters-strip">
+          <span class="iface-pill"><span class="badge b-sip">SIP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-diam">Diameter</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">RTP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">RTCP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">TCP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">UDP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">DNS</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">SCTP</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">TLS</span> 0</span>
+          <span class="iface-pill"><span class="badge b-proto">HTTP2</span> 0</span>
+        </div>
+
+        <!-- Search & Call Table with From/To SIP URI and From/To tel URI -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">IMS Call Attempts Summary (SIP URI &amp; tel: URI Correlation)</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="call-search-q" class="input" placeholder="Search Call-ID, SIP URI, tel: URI, MSISDN, Session-Id..." oninput="renderCallsSummary()" style="width:290px;" />
+              <select id="call-state-filter" class="select" onchange="renderCallsSummary()">
+                <option value="">All States</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="FAILED">FAILED</option>
+                <option value="INCOMPLETE">INCOMPLETE</option>
+                <option value="CANCELLED">CANCELLED</option>
+                <option value="BUSY">BUSY</option>
+                <option value="USER_NOT_FOUND">USER_NOT_FOUND</option>
+                <option value="TIMEOUT">TIMEOUT</option>
+                <option value="DECLINED">DECLINED</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:260px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Call-ID</th>
+                  <th>Procedure</th>
+                  <th>From SIP URI</th>
+                  <th>To SIP URI</th>
+                  <th>From tel: URI</th>
+                  <th>To tel: URI</th>
+                  <th>State</th>
+                  <th>Code</th>
+                  <th>Failure Node</th>
+                  <th>Diam</th>
+                  <th>3GPP</th>
+                </tr>
+              </thead>
+              <tbody id="calls-summary-body">
+                <tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:20px;">Import a PCAP or capture packets to analyze IMS calls.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Selected Call Deep Inspector: SIP Headers, Diameter Headers, RCA & Compliance -->
+        <div id="call-deep-inspector" class="card hidden">
+          <div class="card-header">
+            <div class="card-title">
+              Call Session Deep Inspector: <span id="insp-callid" class="mono" style="color:var(--att-blue);"></span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <span id="insp-state-badge"></span>
+              <button class="btn btn-primary" onclick="switchTab('diagrams')">View Call Ladder Diagram →</button>
+            </div>
+          </div>
+
+          <div class="subtabs">
+            <button class="subtab active" id="st-sip" onclick="switchSubtab('sip')">All Important SIP Headers &amp; SDP</button>
+            <button class="subtab" id="st-diam" onclick="switchSubtab('diam')">All Diameter Headers &amp; AVPs</button>
+            <button class="subtab" id="st-rca" onclick="switchSubtab('rca')">Root Cause &amp; 3GPP Compliance</button>
+            <button class="subtab" id="st-pkts" onclick="switchSubtab('pkts')">Call Packet Timeline</button>
+          </div>
+
+          <div class="card-body">
+            <!-- Subtab: SIP Headers -->
+            <div id="sub-sip" class="space-y-4">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span style="font-size:12px;color:var(--text-muted);">Select any SIP packet in this call to view every decoded SIP header and SDP media attribute:</span>
+                <select id="sip-msg-picker" class="select mono" onchange="renderSelectedSipHeaders()"></select>
+              </div>
+              <div id="sip-headers-grid" class="hdr-grid"></div>
+            </div>
+
+            <!-- Subtab: Diameter Headers -->
+            <div id="sub-diam" class="hidden space-y-4">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <span style="font-size:12px;color:var(--text-muted);">Decoded Diameter Header Flags, Command Code, App-ID &amp; 3GPP AVPs (Cx/Dx/Rx/Gx/Sh):</span>
+                <select id="diam-msg-picker" class="select mono" onchange="renderSelectedDiamHeaders()"></select>
+              </div>
+              <div id="diam-headers-grid" class="hdr-grid"></div>
+            </div>
+
+            <!-- Subtab: RCA & 3GPP Compliance -->
+            <div id="sub-rca" class="hidden space-y-4"></div>
+
+            <!-- Subtab: Call Packet Timeline -->
+            <div id="sub-pkts" class="hidden table-wrap">
+              <table>
+                <thead><tr><th>Frame</th><th>Rel Time</th><th>Protocol</th><th>Source NF</th><th>Dest NF</th><th>Summary</th></tr></thead>
+                <tbody id="insp-pkts-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: 1xx-6xx CODES, DIAMETER, Q.850 & 3GPP HUMAN REFERENCE -->
+      <section id="tab-codes" class="hidden card">
+        <div class="card-header">
+          <div class="card-title">IMS / SIP (1xx–6xx), Diameter, Q.850 &amp; 3GPP Encyclopedia</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="kb-search" class="input" placeholder="Search code (e.g. 503, 403, 183, 5001, Q.850, PRACK)..." oninput="renderKnowledgeTab()" style="width:300px;" />
+            <select id="kb-category" class="select" onchange="renderKnowledgeTab()">
+              <option value="all">All Categories</option>
+              <option value="1xx">SIP 1xx Provisional</option>
+              <option value="2xx">SIP 2xx Success</option>
+              <option value="3xx">SIP 3xx Redirection</option>
+              <option value="4xx">SIP 4xx Client Failure</option>
+              <option value="5xx">SIP 5xx Server Failure</option>
+              <option value="6xx">SIP 6xx Global Failure</option>
+              <option value="diameter">Diameter Result Codes &amp; Cmds</option>
+              <option value="q850">Q.850 Cause Codes</option>
+              <option value="headers">Important SIP &amp; IMS Headers</option>
+              <option value="interfaces">3GPP IMS Interfaces &amp; NFs</option>
+            </select>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="table-wrap" style="max-height:640px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Code / Term</th>
+                  <th>Plain-English Meaning</th>
+                  <th>IMS / 3GPP Context &amp; Typical Node</th>
+                  <th>Troubleshooting Action</th>
+                </tr>
+              </thead>
+              <tbody id="kb-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: DIAGRAM FLOW INFORMATION (CALL LADDER + 3GPP REFERENCE FLOWS) -->
+      <section id="tab-diagrams" class="hidden space-y-4">
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Captured Call Ladder Diagram</div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn btn-primary" onclick="setLadderView('visual')">Visual Flow</button>
+              <button class="btn" onclick="setLadderView('ascii')">ASCII Ladder</button>
+              <button class="btn" onclick="setLadderView('mermaid')">Mermaid Source</button>
+            </div>
+          </div>
+          <div class="card-body" id="diagram-captured-body">
+            <div style="color:var(--text-muted);">Select a call in "IMS Call Analysis" to view its live signaling ladder diagram.</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">3GPP Standard Reference Call Flow Diagrams (Human Learning &amp; Comparison)</div>
+            <select id="ref-flow-select" class="select" onchange="renderReferenceFlow()">
+              <option value="reg">IMS Registration Flow (TS 24.229 / Cx UAR-MAR-SAR)</option>
+              <option value="volte_mo">MO VoLTE Call Setup + 100rel PRACK + Rx QoS (TS 24.229 / TS 29.214)</option>
+              <option value="volte_mt">MT VoLTE Call Termination (I-CSCF Cx LIR/LIA → S-CSCF → TAS)</option>
+              <option value="emergency">IMS Emergency Call (UE → P-CSCF → E-CSCF → LRF/PSAP)</option>
+              <option value="srvcc">eSRVCC Handover (LTE VoLTE → 2G/3G CS via ATCF/MSC-S)</option>
+              <option value="hold_transfer">Call Hold (SDP sendonly) &amp; Call Transfer (REFER/NOTIFY)</option>
+            </select>
+          </div>
+          <div class="card-body" id="ref-flow-body"></div>
+        </div>
+      </section>
+
+      <!-- TAB 6: IMS NETWORK TOPOLOGY -->
+      <section id="tab-topology" class="card hidden">
+        <div class="card-header">
+          <div class="card-title">IMS Network Elements Registry (IP → NF Mapping)</div>
+        </div>
+        <div class="card-body space-y-4">
+          <form onsubmit="event.preventDefault(); addTopology();" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+            <input id="t-name" class="input" required placeholder="Node Name (e.g. TAS02)" />
+            <select id="t-nf" class="select">
+              <option>P-CSCF</option><option>I-CSCF</option><option>S-CSCF</option><option>E-CSCF</option>
+              <option>BGCF</option><option>MGCF</option><option selected>TAS</option><option>SBC</option>
+              <option>MRF</option><option>PCRF</option><option>PCF</option><option>HSS</option>
+              <option>UDM</option><option>UDR</option><option>SMF</option><option>AMF</option><option>IMS_AS</option>
+            </select>
+            <input id="t-ip" class="input mono" required placeholder="IP Address (e.g. 10.10.4.20)" />
+            <input id="t-host" class="input mono" placeholder="Diameter Host / FQDN" />
+            <button type="submit" class="btn btn-primary">Register Element</button>
+          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Name</th><th>Network Function</th><th>IP Address</th><th>Diameter Host / FQDN</th></tr></thead>
+              <tbody id="topo-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- RIGHT DOCK: vshark IMS Evidence-grounded 3GPP Troubleshooter (100% Offline Local KB) -->
+    <aside class="card troubleshooter">
+      <div class="card-header" style="background:linear-gradient(90deg, var(--att-navy), var(--att-navy-2)); color:#fff;">
+        <div>
+          <div style="font-size:13px;font-weight:800;color:#fff;">vshark IMS</div>
+          <div style="font-size:11px;color:var(--att-cyan);font-weight:600;">Evidence-grounded 3GPP Troubleshooter</div>
+        </div>
+        <span style="font-size:10px;padding:3px 7px;border-radius:4px;background:rgba(0,168,224,0.2);color:#9ce6ff;font-weight:700;">OFFLINE KB</span>
+      </div>
+
+      <div class="chip-row">
+        <button class="chip" onclick="askTroubleshooter('Why did this call fail?')">Why did this call fail?</button>
+        <button class="chip" onclick="askTroubleshooter('Show SIP headers')">Show SIP headers</button>
+        <button class="chip" onclick="askTroubleshooter('Show Diameter headers')">Show Diameter headers</button>
+        <button class="chip" onclick="askTroubleshooter('Explain 503 Service Unavailable')">What is SIP 503?</button>
+        <button class="chip" onclick="askTroubleshooter('Explain TS 24.229 PRACK 100rel')">What is PRACK / 100rel?</button>
+        <button class="chip" onclick="askTroubleshooter('Explain Diameter UAR MAR SAR LIR AAR')">Diameter Cx/Rx</button>
+      </div>
+
+      <div id="chat-log" class="chat-log">
+        <div class="msg-bot"><strong>vshark IMS Evidence-grounded 3GPP Troubleshooter</strong> is loaded with a complete offline 3GPP IMS database (TS 24.229, TS 23.228, TS 29.228, TS 29.229, TS 29.214, SIP 1xx–6xx, Diameter AVPs, Q.850 causes).
+
+Ask any IMS question anytime — offline — or load a PCAP to inspect packet-level failure evidence, SIP headers, and Diameter AVPs.</div>
+      </div>
+
+      <form onsubmit="event.preventDefault(); const el=document.getElementById('chat-input'); askTroubleshooter(el.value); el.value='';" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--border);background:#fff;">
+        <input id="chat-input" class="input" style="flex:1;" placeholder="Ask any 3GPP / SIP / Diameter / call question..." />
+        <button type="submit" class="btn btn-primary">Ask</button>
+      </form>
+    </aside>
+  </div>
+
+<script>
+// ==================== 1. OFFLINE 3GPP & TELECOM KNOWLEDGE DATABASE ====================
+const LOCAL_3GPP_DB = [
+  // SIP 1xx Provisional
+  { cat:"1xx", code:"100 Trying", meaning:"Next-hop SIP proxy received the request and is processing it; stops retransmission timers (Timer A/E).", context:"Emitted hop-by-hop by P-CSCF, S-CSCF, TAS, SBC.", action:"If call stalls after 100 Trying, inspect downstream hop or Diameter Cx/Rx latency." },
+  { cat:"1xx", code:"180 Ringing", meaning:"Callee UE has received the INVITE and is alerting the user.", context:"Terminating UE -> P-CSCF -> S-CSCF -> Originating UE.", action:"Verify early media / PRACK if 100rel is required." },
+  { cat:"1xx", code:"181 Call Is Being Forwarded", meaning:"Call is being diverted (CFU/CFB/CFNR) by TAS.", context:"TAS executes Supplementary Service call forwarding.", action:"Check History-Info / Diversion headers for forwarding target." },
+  { cat:"1xx", code:"183 Session Progress", meaning:"Early media / SDP negotiation & QoS preconditions (VoLTE dedicated bearer setup).", context:"Carries SDP answer + Require: 100rel + RSeq. Triggers P-CSCF Rx AAR to PCRF/PCF.", action:"Verify PRACK follows 183, and Rx AAA (2001) + dedicated EPS/5G bearer succeed." },
+  // SIP 2xx Success
+  { cat:"2xx", code:"200 OK", meaning:"Request succeeded. For INVITE, confirms call setup (requires ACK). For REGISTER, confirms IMS registration.", context:"End-to-end confirmation across UE/P-CSCF/S-CSCF/TAS.", action:"For INVITE, verify ACK is sent and bidirectional RTP media flows." },
+  { cat:"2xx", code:"202 Accepted", meaning:"Request understood and accepted for async processing (common for REFER / SUBSCRIBE).", context:"TAS / Presence AS / Call Transfer.", action:"Watch for subsequent NOTIFY with sipfrag status." },
+  // SIP 3xx Redirection
+  { cat:"3xx", code:"302 Moved Temporarily", meaning:"Target reachable at an alternate Contact URI.", context:"ENUM/Redirect AS or SBC routing redirect.", action:"Check Contact header and whether S-CSCF/SBC recurses on 302." },
+  // SIP 4xx Client/Subscriber Failures
+  { cat:"4xx", code:"400 Bad Request", meaning:"Malformed SIP syntax or missing mandatory header (Call-ID, CSeq, Via, From, To, Max-Forwards).", context:"Any CSCF, SBC, or TAS parser rejection.", action:"Inspect SIP headers & SDP syntax in packet details." },
+  { cat:"4xx", code:"401 Unauthorized", meaning:"IMS AKA security challenge requiring UE authentication vector response.", context:"Normal on initial REGISTER (S-CSCF ran Cx MAR/MAA with HSS). Abnormal if final failure.", action:"Check 2nd REGISTER Authorization header, IMPI, and HSS Ki/SQN sync." },
+  { cat:"4xx", code:"403 Forbidden", meaning:"Server understood request but refuses to fulfill it (policy, barring, or auth rejection).", context:"HSS subscriber barred (ODB), S-CSCF/I-CSCF Cx error, TAS call barring, or P-CSCF unregistered UE.", action:"Check Diameter Cx UAA/SAA, HSS ODB flags, TAS screening, and P-Asserted-Identity." },
+  { cat:"4xx", code:"404 Not Found", meaning:"Callee URI/MSISDN does not exist in the domain or HSS.", context:"I-CSCF Cx LIR/LIA returns DIAMETER_ERROR_USER_UNKNOWN (5001), or ENUM lookup fails.", action:"Verify callee IMPU in HSS, ENUM/DNS NAPTR records, and BGCF breakout." },
+  { cat:"4xx", code:"407 Proxy Authentication Required", meaning:"Proxy (SBC/interconnect) requires digest authentication.", context:"Interconnect / enterprise trunk SBC.", action:"Check Proxy-Authorization credentials." },
+  { cat:"4xx", code:"408 Request Timeout", meaning:"Timer B / Timer F (32s) expired with no response from downstream peer.", context:"Downstream SIP peer unreachable, firewall drop, UDP fragmentation, or UE lost radio.", action:"Check IP reachability, OPTIONS keepalive, MTU, and AMF/MME paging." },
+  { cat:"4xx", code:"415 Unsupported Media Type", meaning:"Content-Type or SDP body format not supported by UAS/TAS.", context:"Missing multipart MIME or unsupported codec/body.", action:"Inspect Content-Type and Accept headers." },
+  { cat:"4xx", code:"420 Bad Extension", meaning:"UAS/Proxy does not support a SIP extension listed in Require header (e.g. 100rel, precondition).", context:"Interconnect SBC or legacy SIP terminal.", action:"Inspect Require vs Unsupported headers." },
+  { cat:"4xx", code:"480 Temporarily Unavailable", meaning:"Terminating user is currently unreachable, unregistered, or failed paging.", context:"S-CSCF has no active Contact binding, or MT UE failed LTE/NR paging.", action:"Verify UE IMS registration status in S-CSCF/HSS and check RAN paging." },
+  { cat:"4xx", code:"481 Call/Transaction Does Not Exist", meaning:"BYE, CANCEL, PRACK, or re-INVITE references unknown Call-ID or To/From tags.", context:"Session state lost after node failover or tag mismatch.", action:"Compare Call-ID, From-tag, and To-tag across dialog messages." },
+  { cat:"4xx", code:"486 Busy Here", meaning:"Callee is busy on another call or has DND enabled.", context:"Terminating UE or TAS (when Call Waiting is off).", action:"Check Q.850 cause=17 and TAS Call Waiting / Busy Forwarding settings." },
+  { cat:"4xx", code:"487 Request Terminated", meaning:"INVITE terminated by a CANCEL from caller before answer.", context:"Normal call cancellation before 200 OK.", action:"Check time between INVITE and CANCEL to see if Post-Dial Delay caused user hangup." },
+  { cat:"4xx", code:"488 Not Acceptable Here", meaning:"SDP media offer (codecs, bandwidth, QoS preconditions, SRTP) rejected.", context:"SBC, TAS, or UE media negotiation failure; or PCRF Rx AAR rejected.", action:"Compare SDP m=audio, rtpmap (EVS/AMR-WB/PCMU), a=curr/des, and Rx AAA." },
+  // SIP 5xx Server Failures
+  { cat:"5xx", code:"500 Server Internal Error", meaning:"IMS node encountered an internal processing fault, DB timeout, or out-of-order CSeq.", context:"TAS, S-CSCF, P-CSCF, SBC, or HSS/Sh dependency failure.", action:"Inspect node application logs and correlated Diameter errors around the packet timestamp." },
+  { cat:"5xx", code:"502 Bad Gateway", meaning:"SIP gateway (BGCF/MGCF/SBC) received an invalid response from downstream trunk.", context:"PSTN/CS breakout or NNI interconnect.", action:"Check MGCF ISUP/BICC mapping or peer SBC response." },
+  { cat:"5xx", code:"503 Service Unavailable", meaning:"Node overloaded, pod/service down, DNS SRV failure, or core application unavailable.", context:"Often generated by TAS, SBC, or S-CSCF during congestion or routing outage.", action:"Verify TAS/node pod health, SIP routes, iFC triggers, DNS SRV, and Diameter link state." },
+  { cat:"5xx", code:"504 Server Time-out", meaning:"Downstream application server (TAS/AS) or interconnect peer timed out.", context:"S-CSCF ISC timer expired waiting on TAS, or Rx/Cx timeout.", action:"Check TAS latency, thread pool saturation, and S-CSCF iFC timeout timers." },
+  // SIP 6xx Global Failures
+  { cat:"6xx", code:"600 Busy Everywhere", meaning:"Callee is busy and no other branch/forwarding should be tried.", context:"Terminating network or TAS.", action:"Verify Q.850 cause=17 and subscriber forwarding rules." },
+  { cat:"6xx", code:"603 Decline", meaning:"Callee explicitly rejected the call, or anti-fraud/screening blocked it.", context:"Terminating UE user reject or SBC/TAS robocall policy.", action:"Check Q.850 cause=21 and originating node." },
+  { cat:"6xx", code:"604 Does Not Exist Anywhere", meaning:"Global confirmation that destination number/URI does not exist.", context:"HSS / ENUM authoritative rejection.", action:"Verify destination E.164 / IMPU provisioning." },
+  // Diameter
+  { cat:"diameter", code:"2001 DIAMETER_SUCCESS", meaning:"Diameter request succeeded.", context:"Cx UAA/SAA/MAA/LIA, Rx AAA, Gx CCA.", action:"Normal operation." },
+  { cat:"diameter", code:"3002 DIAMETER_UNABLE_TO_DELIVER", meaning:"Diameter message could not be routed to destination host/realm.", context:"DRA / CSCF -> HSS or PCRF link down.", action:"Check SCTP/TCP Diameter peer state & Destination-Host/Realm routing." },
+  { cat:"diameter", code:"5001 DIAMETER_ERROR_USER_UNKNOWN", meaning:"IMPU or IMPI not found in HSS.", context:"Cx UAA / LIA / MAA / SAA from HSS.", action:"Provision subscriber IMPU/IMPI in HSS/UDM." },
+  { cat:"diameter", code:"5003 DIAMETER_ERROR_IDENTITIES_DONT_MATCH", meaning:"Public-Identity (IMPU) and User-Name (IMPI) do not match the same subscription.", context:"Cx MAR/MAA or SAR/SAA.", action:"Compare SIP From/PAI IMPU against Authorization username IMPI." },
+  { cat:"diameter", code:"5063 DIAMETER_ERROR_IP_CAN_SESSION_NOT_AVAILABLE", meaning:"PCRF/PCF cannot find active Gx IP-CAN session for the UE IP in Rx AAR.", context:"P-CSCF -> PCRF (Rx) during VoLTE call setup.", action:"Verify UE Framed-IP-Address matches PGW/SMF Gx session (check NAT/APN)." },
+  { cat:"diameter", code:"UAR/UAA (300) · SAR/SAA (301) · LIR/LIA (302) · MAR/MAA (303)", meaning:"3GPP TS 29.228 Cx commands between I/S-CSCF and HSS.", context:"UAR: authorize reg & find S-CSCF; MAR: fetch AKA vectors; SAR: assign S-CSCF & download iFC; LIR: locate S-CSCF for MT call.", action:"Verify all 4 Cx pairs during registration and MT termination." },
+  { cat:"diameter", code:"AAR/AAA (265) · STR/STA (275) · RAR/RAA (258)", meaning:"3GPP TS 29.214 Rx policy commands between P-CSCF and PCRF/PCF.", context:"AAR reserves QCI=1/5QI=1 dedicated voice bearer; STR tears it down on BYE; RAR notifies P-CSCF of bearer loss.", action:"If AAR fails, VoLTE call fails with 503/488." },
+  // Q.850
+  { cat:"q850", code:"Q.850 Cause 16 (Normal Call Clearing)", meaning:"Normal hangup by caller or callee.", context:"Reason: Q.850;cause=16 in BYE/CANCEL.", action:"Normal termination." },
+  { cat:"q850", code:"Q.850 Cause 17 (User Busy)", meaning:"Called party is busy.", context:"Mapped to SIP 486 Busy Here.", action:"Normal busy handling." },
+  { cat:"q850", code:"Q.850 Cause 21 (Call Rejected)", meaning:"Call actively rejected by user or screening.", context:"Mapped to SIP 603 Decline / 403.", action:"Check screening or user reject." },
+  { cat:"q850", code:"Q.850 Cause 41 (Temporary Failure)", meaning:"Network/server temporary outage or link failure.", context:"Often carried in SIP 503 Service Unavailable Reason header.", action:"Check TAS/MGCF/trunk availability." },
+  // Headers
+  { cat:"headers", code:"P-Asserted-Identity (PAI)", meaning:"Verified caller identity asserted by trusted IMS nodes (P-CSCF/S-CSCF/TAS).", context:"RFC 3325 / TS 24.229 Trust Domain.", action:"Must match HSS registered IMPU; P-CSCF strips untrusted PAI from UE." },
+  { cat:"headers", code:"P-Access-Network-Info (PANI)", meaning:"Reports access technology & cell ID (e.g. 3GPP-E-UTRAN-FDD, IEEE-802.11, 3GPP-NR).", context:"Used to distinguish VoLTE vs VoWiFi vs 5G VoNR & emergency location.", action:"Verify cell-id / tai / ecgi for location & charging." },
+  { cat:"headers", code:"P-Charging-Vector (PCV)", meaning:"Carries icid-value (IMS Charging ID) for end-to-end CDR correlation across P/S-CSCF & TAS.", context:"TS 32.260 / TS 24.229.", action:"Use icid-value to match CDRs across nodes." },
+  { cat:"headers", code:"Require: 100rel / RSeq / RAck", meaning:"Reliable provisional responses (RFC 3262 / TS 24.229).", context:"180/183 with Require: 100rel & RSeq MUST be acknowledged with PRACK containing RAck.", action:"Missing PRACK causes UAS to abort call with 480/504 after retransmission." },
+  { cat:"headers", code:"Route / Record-Route / Via", meaning:"SIP routing & hop path headers. Via tracks response return path; Record-Route keeps proxies in-dialog.", context:"Every proxy prepends Via; P-CSCF/S-CSCF use Service-Route & Path.", action:"Trace Via branches top-to-bottom to spot which hop originated a failure." },
+  // Interfaces & NFs
+  { cat:"interfaces", code:"Gm · Mw · ISC · Cx/Dx · Sh · Rx · Gx", meaning:"Core 3GPP IMS reference points.", context:"Gm: UE↔P-CSCF | Mw: P/I/S-CSCF | ISC: S-CSCF↔TAS | Cx: I/S-CSCF↔HSS | Sh: TAS↔HSS | Rx: P-CSCF↔PCRF | Gx: PGW/SMF↔PCRF.", action:"Always correlate Gm/Mw SIP with Cx & Rx Diameter." }
+];
+
+// ==================== 2. GLOBAL APPLICATION STATE ====================
+const TOPOLOGY = [
+  { name: "PCSCF01", nf: "P-CSCF", ip: "10.10.1.10", host: "pcscf01.ims.att.net" },
+  { name: "ICSCF01", nf: "I-CSCF", ip: "10.10.2.10", host: "icscf01.ims.att.net" },
+  { name: "SCSCF01", nf: "S-CSCF", ip: "10.10.3.10", host: "scscf01.ims.att.net" },
+  { name: "TAS01",   nf: "TAS",    ip: "10.10.4.10", host: "tas01.ims.att.net" },
+  { name: "SBC01",   nf: "SBC",    ip: "10.10.5.10", host: "sbc01.ims.att.net" },
+  { name: "HSS01",   nf: "HSS",    ip: "10.10.6.10", host: "hss01.ims.att.net" },
+  { name: "PCRF01",  nf: "PCRF",   ip: "10.10.7.10", host: "pcrf01.ims.att.net" }
+];
+
+let STATE = {
+  filename: "",
+  packets: [],       // All decoded packets (for dissector + pcap export)
+  rawRecords: [],    // Raw {tsSec, bytes, linkType} for saving valid .pcap to PC
+  calls: [],
+  diamTxs: [],
+  protoCounts: { SIP:0, Diameter:0, RTP:0, RTCP:0, TCP:0, UDP:0, DNS:0, SCTP:0, TLS:0, HTTP2:0 },
+  selectedCallId: null,
+  ladderView: "visual",
+  liveWs: null,
+  liveCapturing: false
+};
+
+// ==================== 3. TAB SWITCHING ====================
+function switchTab(name) {
+  ["capture", "import", "analysis", "codes", "diagrams", "topology"].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.add("hidden");
+    document.getElementById(`nav-${t}`).classList.remove("active");
+  });
+  document.getElementById(`tab-${name}`).classList.remove("hidden");
+  document.getElementById(`nav-${name}`).classList.add("active");
+}
+
+function switchSubtab(name) {
+  ["sip", "diam", "rca", "pkts"].forEach(s => {
+    document.getElementById(`sub-${s}`).classList.add("hidden");
+    document.getElementById(`st-${s}`).classList.remove("active");
+  });
+  document.getElementById(`sub-${name}`).classList.remove("hidden");
+  document.getElementById(`st-${name}`).classList.add("active");
+}
+
+// ==================== 4. LIVE CAPTURE BRIDGE & PCAP SAVE ====================
+function connectAgent() {
+  const url = document.getElementById("agent-url").value.trim();
+  if (STATE.liveWs) { try { STATE.liveWs.close(); } catch(_){} }
+  try {
+    const ws = new WebSocket(url);
+    ws.onopen = () => {
+      STATE.liveWs = ws;
+      document.getElementById("agent-dot").classList.remove("amber");
+      document.getElementById("agent-status-text").textContent = "Live Bridge Connected";
+      ws.send(JSON.stringify({ action: "list_interfaces" }));
+    };
+    ws.onmessage = (evt) => {
+      const msg = JSON.parse(evt.data);
+      if (msg.type === "error") {
+        stopLiveCapture();
+        alert(msg.message);
+      } else if (msg.type === "interfaces") {
+        const sel = document.getElementById("live-iface-select");
+        sel.innerHTML = msg.interfaces.map(i => `<option value="${esc(i.id)}">${esc(i.label)}</option>`).join("");
+      } else if (msg.type === "packet") {
+        const rawBytes = base64ToUint8(msg.b64);
+        const frame = STATE.packets.length + 1;
+        STATE.rawRecords.push({ tsSec: msg.ts, bytes: rawBytes, linkType: msg.link_type || 1 });
+        const pkt = decodePacket(frame, msg.ts, rawBytes, msg.link_type || 1);
+        if (pkt) {
+          STATE.packets.push(pkt);
+          appendLivePacketRow(pkt);
+          recomputeAnalysisIncremental();
+        }
+      }
+    };
+    ws.onerror = () => {
+      document.getElementById("agent-dot").classList.add("amber");
+      document.getElementById("agent-status-text").textContent = "Bridge Offline (Import Mode)";
+    };
+  } catch (e) {
+    alert("Could not connect to local vijayshark_agent.py: " + e.message);
+  }
+}
+
+function refreshInterfaces() {
+  if (STATE.liveWs && STATE.liveWs.readyState === 1) {
+    STATE.liveWs.send(JSON.stringify({ action: "list_interfaces" }));
+  } else {
+    connectAgent();
+  }
+}
+
+function startLiveCapture() {
+  if (!STATE.liveWs || STATE.liveWs.readyState !== 1) {
+    alert("Start local capture bridge first:\npython vijayshark_agent.py\nThen click Connect.");
+    return;
+  }
+  STATE.liveCapturing = true;
+  document.getElementById("btn-start-cap").disabled = true;
+  document.getElementById("btn-stop-cap").disabled = false;
+  document.getElementById("live-packets-body").innerHTML = "";
+  const iface = document.getElementById("live-iface-select").value;
+  const bpf = document.getElementById("live-bpf").value;
+  STATE.liveWs.send(JSON.stringify({ action: "start_capture", iface, filter: bpf }));
+}
+
+function stopLiveCapture() {
+  STATE.liveCapturing = false;
+  document.getElementById("btn-start-cap").disabled = false;
+  document.getElementById("btn-stop-cap").disabled = true;
+  if (STATE.liveWs && STATE.liveWs.readyState === 1) {
+    STATE.liveWs.send(JSON.stringify({ action: "stop_capture" }));
+  }
+  runFullAnalysis(STATE.filename || "live_capture.pcap");
+}
+
+function appendLivePacketRow(pkt) {
+  const tbody = document.getElementById("live-packets-body");
+  if (tbody.children.length === 1 && tbody.children[0].children.length === 1) tbody.innerHTML = "";
+  const tr = document.createElement("tr");
+  if (pkt.isError) tr.className = "row-err";
+  tr.innerHTML = `<td class="mono">#${pkt.frame}</td><td class="mono">${pkt.relMs.toFixed(1)}</td>
+    <td><span class="badge ${pkt.protocol==='SIP'?'b-sip':pkt.protocol==='Diameter'?'b-diam':'b-proto'}">${pkt.protocol}</span></td>
+    <td>${pkt.transport}</td><td class="mono">${pkt.srcIp}:${pkt.srcPort ?? ""}</td>
+    <td class="mono">${pkt.dstIp}:${pkt.dstPort ?? ""}</td><td>${pkt.len}</td><td>${esc(pkt.summary)}</td>`;
+  tbody.prepend(tr);
+  if (tbody.children.length > 300) tbody.removeChild(tbody.lastChild);
+  document.getElementById("live-pkt-count").textContent = STATE.packets.length;
+  document.getElementById("live-sip-count").textContent = STATE.protoCounts.SIP;
+  document.getElementById("live-diam-count").textContent = STATE.protoCounts.Diameter;
+  document.getElementById("live-other-count").textContent = STATE.packets.length - STATE.protoCounts.SIP - STATE.protoCounts.Diameter;
+}
+
+function savePacketsAsPcap() {
+  if (!STATE.rawRecords.length) {
+    alert("No packets captured or loaded yet to save as .pcap.");
+    return;
+  }
+  const linkType = STATE.rawRecords[0].linkType || 1;
+  let totalSize = 24;
+  for (const r of STATE.rawRecords) totalSize += 16 + r.bytes.length;
+  const out = new Uint8Array(totalSize);
+  const dv = new DataView(out.buffer);
+  // Global PCAP Header (little-endian)
+  dv.setUint32(0, 0xa1b2c3d4, true);
+  dv.setUint16(4, 2, true);
+  dv.setUint16(6, 4, true);
+  dv.setInt32(8, 0, true);
+  dv.setUint32(12, 0, true);
+  dv.setUint32(16, 262144, true);
+  dv.setUint32(20, linkType, true);
+
+  let off = 24;
+  for (const r of STATE.rawRecords) {
+    const sec = Math.floor(r.tsSec);
+    const usec = Math.floor((r.tsSec - sec) * 1e6);
+    dv.setUint32(off, sec, true);
+    dv.setUint32(off + 4, usec, true);
+    dv.setUint32(off + 8, r.bytes.length, true);
+    dv.setUint32(off + 12, r.bytes.length, true);
+    out.set(r.bytes, off + 16);
+    off += 16 + r.bytes.length;
+  }
+  const blob = new Blob([out], { type: "application/vnd.tcpdump.pcap" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `vijayshark_${Date.now()}.pcap`;
+  a.click();
+}
+
+// ==================== 5. STREAMING PCAP / PCAPNG FILE IMPORTER ====================
+function handleDrop(e) {
+  e.preventDefault();
+  document.getElementById("dropzone").classList.remove("dragover");
+  if (e.dataTransfer.files[0]) ingestPcapFile(e.dataTransfer.files[0]);
+}
+
+function clearLoadedCapture() {
+  STATE.filename = "";
+  STATE.packets = [];
+  STATE.rawRecords = [];
+  STATE.calls = [];
+  STATE.diamTxs = [];
+  STATE.selectedCallId = null;
+  STATE.protoCounts = { SIP:0, Diameter:0, RTP:0, RTCP:0, TCP:0, UDP:0, DNS:0, SCTP:0, TLS:0, HTTP2:0 };
+  renderPacketList();
+  renderCallsSummary();
+  updateInterfaceStrip();
+}
+
+async function ingestPcapFile(file) {
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".pcap") && !lower.endsWith(".pcapng") && !lower.endsWith(".cap")) {
+    alert("Unsupported file. Please choose .pcap or .pcapng.");
+    return;
+  }
+  clearLoadedCapture();
+  STATE.filename = file.name;
+
+  document.getElementById("import-progress-wrap").classList.remove("hidden");
+  document.getElementById("import-filename").textContent = file.name;
+  const bar = document.getElementById("import-bar");
+  const stats = document.getElementById("import-stats");
+
+  const CHUNK = 4 * 1024 * 1024;
+  let offset = 0, leftover = new Uint8Array(0), format = null, le = true, linkType = 1, tsDiv = 1e6, frame = 0;
+
+  const head = new Uint8Array(await file.slice(0, 64).arrayBuffer());
+  const hdv = new DataView(head.buffer);
+  const mLE = hdv.getUint32(0, true), mBE = hdv.getUint32(0, false);
+
+  if (mLE === 0x0a0d0d0a) { format = "pcapng"; le = hdv.getUint32(8, true) === 0x1a2b3c4d; }
+  else if (mLE === 0xa1b2c3d4 || mLE === 0xa1b23c4d) { format = "pcap"; le = true; tsDiv = mLE === 0xa1b23c4d ? 1e9 : 1e6; linkType = hdv.getUint32(20, true); offset = 24; }
+  else if (mBE === 0xa1b2c3d4 || mBE === 0xa1b23c4d) { format = "pcap"; le = false; tsDiv = mBE === 0xa1b23c4d ? 1e9 : 1e6; linkType = hdv.getUint32(20, false); offset = 24; }
+  else { alert("Invalid PCAP/PCAPNG magic header."); return; }
+
+  while (offset < file.size) {
+    const chunk = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + CHUNK)).arrayBuffer());
+    const buf = new Uint8Array(leftover.length + chunk.length);
+    buf.set(leftover, 0); buf.set(chunk, leftover.length);
+    const dv = new DataView(buf.buffer);
+    let pos = 0;
+
+    if (format === "pcap") {
+      while (pos + 16 <= buf.length) {
+        const tsSec = dv.getUint32(pos, le), tsSub = dv.getUint32(pos + 4, le), incl = dv.getUint32(pos + 8, le);
+        if (incl > 262144 || pos + 16 + incl > buf.length) break;
+        frame++;
+        const pktBytes = buf.slice(pos + 16, pos + 16 + incl);
+        if (STATE.rawRecords.length < 50000) STATE.rawRecords.push({ tsSec: tsSec + tsSub / tsDiv, bytes: pktBytes, linkType });
+        const dec = decodePacket(frame, tsSec + tsSub / tsDiv, pktBytes, linkType);
+        if (dec) STATE.packets.push(dec);
+        pos += 16 + incl;
+      }
+    } else {
+      while (pos + 12 <= buf.length) {
+        const bType = dv.getUint32(pos, le), bLen = dv.getUint32(pos + 4, le);
+        if (bLen < 12 || pos + bLen > buf.length) break;
+        if (bType === 0x00000001 && bLen >= 16) linkType = dv.getUint16(pos + 8, le);
+        else if (bType === 0x00000006 && bLen >= 32) {
+          const capLen = dv.getUint32(pos + 20, le);
+          const ts = ((dv.getUint32(pos + 12, le) * 4294967296) + dv.getUint32(pos + 16, le)) / 1e6;
+          frame++;
+          if (28 + capLen <= bLen) {
+            const pktBytes = buf.slice(pos + 28, pos + 28 + capLen);
+            if (STATE.rawRecords.length < 50000) STATE.rawRecords.push({ tsSec: ts, bytes: pktBytes, linkType });
+            const dec = decodePacket(frame, ts, pktBytes, linkType);
+            if (dec) STATE.packets.push(dec);
+          }
+        }
+        pos += bLen;
+      }
+    }
+    leftover = buf.slice(pos);
+    offset += chunk.length;
+    const pct = Math.min(100, Math.round((offset / file.size) * 100));
+    bar.style.width = `${pct}%`;
+    stats.textContent = `${frame.toLocaleString()} packets (${pct}%)`;
+    await new Promise(r => setTimeout(r, 0));
+  }
+
+  runFullAnalysis(file.name);
+}
+
+// ==================== 6. PROTOCOL DECODERS (ALL SIP HEADERS & ALL DIAMETER AVPs) ====================
+function resolveNode(ip, protocol, hint = "") {
+  const known = TOPOLOGY.find(t => t.ip === ip);
+  if (known) return { name: known.name, nf: known.nf, ip };
+  const h = (hint || "").toLowerCase();
+  const rules = [
+    [/p-?cscf/, "P-CSCF"], [/i-?cscf/, "I-CSCF"], [/s-?cscf/, "S-CSCF"], [/e-?cscf/, "E-CSCF"],
+    [/bgcf/, "BGCF"], [/mgcf/, "MGCF"], [/tas|mmtel/, "TAS"], [/sbc/, "SBC"],
+    [/mrf/, "MRF"], [/pcrf/, "PCRF"], [/pcf/, "PCF"], [/hss/, "HSS"],
+    [/udm/, "UDM"], [/udr/, "UDR"], [/smf/, "SMF"], [/amf/, "AMF"], [/ims[-_]?as/, "IMS_AS"]
+  ];
+  for (const [rx, nf] of rules) {
+    if (rx.test(h)) return { name: `${nf}-${ip.split(".").pop()}`, nf, ip };
+  }
+  if (protocol === "DNS") return { name: `DNS-${ip}`, nf: "DNS", ip };
+  if (protocol === "SIP") return { name: `UE-${ip}`, nf: "UE", ip };
+  return { name: ip, nf: "UNKNOWN", ip };
+}
+
+function decodePacket(frame, tsSec, bytes, linkType) {
+  let l3Off = 0, etherType = 0;
+  if (linkType === 1) {
+    if (bytes.length < 14) return null;
+    etherType = (bytes[12] << 8) | bytes[13]; l3Off = 14;
+    while (etherType === 0x8100 || etherType === 0x88a8) {
+      if (l3Off + 4 > bytes.length) return null;
+      etherType = (bytes[l3Off + 2] << 8) | bytes[l3Off + 3]; l3Off += 4;
+    }
+  } else if (linkType === 113) {
+    if (bytes.length < 16) return null;
+    etherType = (bytes[14] << 8) | bytes[15]; l3Off = 16;
+  } else if (linkType === 276) {
+    if (bytes.length < 20) return null;
+    etherType = (bytes[0] << 8) | bytes[1]; l3Off = 20;
+  } else if (linkType === 101) {
+    etherType = (bytes[0] >> 4) === 6 ? 0x86dd : 0x0800;
+  } else return null;
+
+  let srcIp = "", dstIp = "", ipProto = 0, l4Off = 0;
+  if (etherType === 0x0800 && bytes.length >= l3Off + 20) {
+    ipProto = bytes[l3Off + 9];
+    srcIp = `${bytes[l3Off+12]}.${bytes[l3Off+13]}.${bytes[l3Off+14]}.${bytes[l3Off+15]}`;
+    dstIp = `${bytes[l3Off+16]}.${bytes[l3Off+17]}.${bytes[l3Off+18]}.${bytes[l3Off+19]}`;
+    l4Off = l3Off + (bytes[l3Off] & 0x0f) * 4;
+  } else if (etherType === 0x86dd && bytes.length >= l3Off + 40) {
+    ipProto = bytes[l3Off + 6];
+    const hex = (s, e) => Array.from(bytes.subarray(s, e)).map(b => b.toString(16).padStart(2, "0")).join("").match(/.{1,4}/g).join(":");
+    srcIp = hex(l3Off + 8, l3Off + 24); dstIp = hex(l3Off + 24, l3Off + 40);
+    l4Off = l3Off + 40;
+  } else return null;
+
+  let srcPort = null, dstPort = null, payload = new Uint8Array(0), transport = "IP";
+  if (ipProto === 17 && bytes.length >= l4Off + 8) {
+    transport = "UDP"; srcPort = (bytes[l4Off] << 8) | bytes[l4Off + 1]; dstPort = (bytes[l4Off + 2] << 8) | bytes[l4Off + 3];
+    payload = bytes.subarray(l4Off + 8);
+  } else if (ipProto === 6 && bytes.length >= l4Off + 20) {
+    transport = "TCP"; srcPort = (bytes[l4Off] << 8) | bytes[l4Off + 1]; dstPort = (bytes[l4Off + 2] << 8) | bytes[l4Off + 3];
+    const dOff = (bytes[l4Off + 12] >> 4) * 4;
+    payload = bytes.subarray(l4Off + dOff);
+  } else if (ipProto === 132 && bytes.length >= l4Off + 16) {
+    transport = "SCTP"; srcPort = (bytes[l4Off] << 8) | bytes[l4Off + 1]; dstPort = (bytes[l4Off + 2] << 8) | bytes[l4Off + 3];
+    if (bytes.length >= l4Off + 28 && bytes[l4Off + 12] === 0) payload = bytes.subarray(l4Off + 28);
+  }
+
+  const base = { frame, tsSec, relMs: 0, len: bytes.length, transport, srcIp, srcPort, dstIp, dstPort };
+  if (transport === "TCP") STATE.protoCounts.TCP++;
+  if (transport === "UDP") STATE.protoCounts.UDP++;
+  if (transport === "SCTP") STATE.protoCounts.SCTP++;
+
+  if (payload.length > 0) {
+    const text = new TextDecoder("utf-8", { fatal: false }).decode(payload);
+    const first = (text.split(/\r?\n/)[0] || "").trim();
+    if (/^(INVITE|REGISTER|ACK|BYE|CANCEL|PRACK|OPTIONS|REFER|NOTIFY|SUBSCRIBE|PUBLISH|MESSAGE|UPDATE|INFO)\s+\S+\s+SIP\/2\.0/i.test(first) || /^SIP\/2\.0\s+\d{3}/i.test(first)) {
+      STATE.protoCounts.SIP++;
+      return decodeSipPacket(base, text);
+    }
+    if (payload.length >= 20 && payload[0] === 0x01 && (srcPort === 3868 || dstPort === 3868 || transport === "SCTP")) {
+      const dlen = (payload[1] << 16) | (payload[2] << 8) | payload[3];
+      if (dlen >= 20 && dlen <= payload.length + 256) {
+        STATE.protoCounts.Diameter++;
+        return decodeDiameterPacket(base, payload);
+      }
+    }
+    if (srcPort === 53 || dstPort === 53) {
+      STATE.protoCounts.DNS++;
+      const rcode = payload.length >= 4 ? (payload[3] & 0x0f) : 0;
+      const isResp = payload.length >= 3 ? ((payload[2] & 0x80) !== 0) : false;
+      const sn = resolveNode(srcIp, "DNS"), dn = resolveNode(dstIp, "DNS");
+      return { ...base, protocol:"DNS", srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError: isResp && rcode !== 0, summary:`DNS ${isResp ? `Response (rcode=${rcode})` : "Query"}`, decodedHeaders:{ "DNS Flags": isResp?"Response":"Query", "RCODE": String(rcode), "Src": `${srcIp}:${srcPort}`, "Dst": `${dstIp}:${dstPort}` } };
+    }
+    if (payload[0] === 0x16 || payload[0] === 0x17 || srcPort === 5061 || dstPort === 5061) {
+      STATE.protoCounts.TLS++;
+      const sn = resolveNode(srcIp, "TLS"), dn = resolveNode(dstIp, "TLS");
+      return { ...base, protocol:"TLS", srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError:false, summary:`TLS Record (type=0x${payload[0].toString(16)})`, decodedHeaders:{ "TLS Record Type": `0x${payload[0].toString(16)}`, "Transport": `${srcIp}:${srcPort} -> ${dstIp}:${dstPort}` } };
+    }
+    if (text.startsWith("PRI * HTTP/2.0") || srcPort === 8080 || dstPort === 8080) {
+      STATE.protoCounts.HTTP2++;
+      const sn = resolveNode(srcIp, "HTTP2"), dn = resolveNode(dstIp, "HTTP2");
+      return { ...base, protocol:"HTTP2", srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError:false, summary:`HTTP/2 SBI Frame`, decodedHeaders:{ "Protocol":"HTTP/2", "Src":`${srcIp}:${srcPort}`, "Dst":`${dstIp}:${dstPort}` } };
+    }
+    if (transport === "UDP" && payload.length >= 12 && (payload[0] >> 6) === 2) {
+      const pt = payload[1] & 0x7f;
+      if (payload[1] >= 200 && payload[1] <= 204) {
+        STATE.protoCounts.RTCP++;
+        const sn = resolveNode(srcIp, "RTCP"), dn = resolveNode(dstIp, "RTCP");
+        return { ...base, protocol:"RTCP", srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError:false, summary:`RTCP PT=${payload[1]}`, decodedHeaders:{ "RTCP Packet Type": String(payload[1]), "Len": String(payload.length) } };
+      }
+      STATE.protoCounts.RTP++;
+      const sn = resolveNode(srcIp, "RTP"), dn = resolveNode(dstIp, "RTP");
+      return { ...base, protocol:"RTP", srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError:false, summary:`RTP Media PT=${pt}`, decodedHeaders:{ "RTP Payload Type": String(pt), "Seq": String((payload[2]<<8)|payload[3]), "Len": String(payload.length) } };
+    }
+  }
+
+  const sn = resolveNode(srcIp, transport), dn = resolveNode(dstIp, transport);
+  return { ...base, protocol: transport, srcNf:sn.nf, srcName:sn.name, dstNf:dn.nf, dstName:dn.name, isError:false, summary:`${transport} ${srcIp}:${srcPort??""} -> ${dstIp}:${dstPort??""}`, decodedHeaders:{ "Transport": transport, "Source": `${srcIp}:${srcPort??""}`, "Destination": `${dstIp}:${dstPort??""}`, "Length": String(bytes.length) } };
+}
+
+function decodeSipPacket(base, rawText) {
+  const splitIdx = rawText.search(/\r?\n\r?\n/);
+  const headPart = splitIdx >= 0 ? rawText.slice(0, splitIdx) : rawText;
+  const bodyPart = splitIdx >= 0 ? rawText.slice(splitIdx).trim() : "";
+  const lines = headPart.split(/\r?\n/);
+  const first = lines[0].trim();
+
+  const allHeaders = {};
+  const orderedHeaders = [];
+  orderedHeaders.push(["Start-Line", first]);
+
+  for (let i = 1; i < lines.length; i++) {
+    const col = lines[i].indexOf(":");
+    if (col > 0) {
+      const origKey = lines[i].slice(0, col).trim();
+      const val = lines[i].slice(col + 1).trim();
+      const lk = origKey.toLowerCase();
+      orderedHeaders.push([origKey, val]);
+      allHeaders[lk] = allHeaders[lk] ? `${allHeaders[lk]} | ${val}` : val;
+    }
+  }
+  if (bodyPart) orderedHeaders.push(["SDP / Message Body", bodyPart]);
+
+  const callId = allHeaders["call-id"] || allHeaders["i"] || `unknown-${base.frame}`;
+  const isReq = !first.startsWith("SIP/2.0");
+  let method = null, code = null, reasonPhrase = "";
+  if (isReq) method = first.split(/\s+/)[0].toUpperCase();
+  else {
+    const m = first.match(/^SIP\/2\.0\s+(\d{3})\s*(.*)$/);
+    if (m) { code = parseInt(m[1], 10); reasonPhrase = m[2]; }
+  }
+  const cseq = allHeaders["cseq"] || "";
+  const cseqMethod = cseq.split(/\s+/).pop()?.toUpperCase() || method;
+
+  const sn = resolveNode(base.srcIp, "SIP", allHeaders["user-agent"] || allHeaders["server"] || allHeaders["via"]);
+  const dn = resolveNode(base.dstIp, "SIP", "");
+
+  return {
+    ...base,
+    protocol: "SIP",
+    srcNf: sn.nf, srcName: sn.name, dstNf: dn.nf, dstName: dn.name,
+    callId, method: method || cseqMethod, responseCode: code, reasonPhrase, cseq,
+    isRequest: isReq, isError: code !== null && code >= 400,
+    startLine: first,
+    headersMap: allHeaders,
+    orderedHeaders,
+    sdpBody: bodyPart,
+    decodedHeaders: Object.fromEntries(orderedHeaders),
+    summary: isReq ? `${method} ${first.split(/\s+/)[1] || ""}` : `${code} ${reasonPhrase} (${cseqMethod})`
+  };
+}
+
+const DIAM_CMDS = {
+  300:["UAR","UAA"], 301:["SAR","SAA"], 302:["LIR","LIA"], 303:["MAR","MAA"],
+  304:["RTR","RTA"], 305:["PPR","PPA"], 306:["UDR","UDA"], 307:["PUR","PUA"],
+  265:["AAR","AAA"], 258:["RAR","RAA"], 275:["STR","STA"], 274:["ASR","ASA"], 272:["CCR","CCA"]
+};
+const DIAM_APPS = { 16777216:"Cx/Dx (16777216)", 16777217:"Sh (16777217)", 16777236:"Rx (16777236)", 16777238:"Gx (16777238)", 4:"Ro (4)", 3:"Rf (3)" };
+const DIAM_AVP_NAMES = {
+  1:"User-Name (IMPI)", 8:"Framed-IP-Address", 258:"Auth-Application-Id", 263:"Session-Id",
+  264:"Origin-Host", 266:"Vendor-Id", 268:"Result-Code", 277:"Auth-Session-State",
+  283:"Destination-Realm", 293:"Destination-Host", 296:"Origin-Realm", 297:"Experimental-Result",
+  298:"Experimental-Result-Code", 416:"CC-Request-Type", 443:"Subscription-Id", 511:"Flow-Status",
+  517:"Media-Component-Description", 600:"Visited-Network-Identifier", 601:"Public-Identity (IMPU)",
+  602:"Server-Name (S-CSCF)", 614:"Server-Assignment-Type", 623:"User-Authorization-Type"
+};
+const DIAM_RES_MAP = {
+  2001:"DIAMETER_SUCCESS", 3002:"DIAMETER_UNABLE_TO_DELIVER", 3004:"DIAMETER_TOO_BUSY",
+  4001:"DIAMETER_AUTHENTICATION_REJECTED", 5001:"DIAMETER_ERROR_USER_UNKNOWN",
+  5003:"DIAMETER_ERROR_IDENTITIES_DONT_MATCH", 5004:"DIAMETER_ERROR_USER_DATA_NOT_AVAILABLE",
+  5063:"DIAMETER_ERROR_IP_CAN_SESSION_NOT_AVAILABLE"
+};
+
+function decodeDiameterPacket(base, payload) {
+  const dv = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
+  const version = payload[0];
+  const msgLen = (payload[1] << 16) | (payload[2] << 8) | payload[3];
+  const flagsByte = payload[4];
+  const isReq = (flagsByte & 0x80) !== 0;
+  const isProxiable = (flagsByte & 0x40) !== 0;
+  const isErrBit = (flagsByte & 0x20) !== 0;
+  const cmdCode = (payload[5] << 16) | (payload[6] << 8) | payload[7];
+  const appId = dv.getUint32(8, false);
+  const hbhId = "0x" + dv.getUint32(12, false).toString(16);
+  const e2eId = "0x" + dv.getUint32(16, false).toString(16);
+
+  const pair = DIAM_CMDS[cmdCode] || [`CMD${cmdCode}R`, `CMD${cmdCode}A`];
+  const cmdAbbr = isReq ? pair[0] : pair[1];
+  const iface = (DIAM_APPS[appId] || "Cx/Rx").split(" ")[0];
+
+  const orderedHeaders = [
+    ["Diameter Version", String(version)],
+    ["Message Length", `${msgLen} bytes`],
+    ["Command Flags", `R=${isReq?1:0}, P=${isProxiable?1:0}, E=${isErrBit?1:0}`],
+    ["Command Code", `${cmdCode} (${cmdAbbr})`],
+    ["Application-Id", DIAM_APPS[appId] || String(appId)],
+    ["Hop-by-Hop Identifier", hbhId],
+    ["End-to-End Identifier", e2eId]
+  ];
+
+  let pos = 20, sessionId = "", originHost = "", destHost = "", pubId = "", userName = "", framedIp = "", resultCode = null, expCode = null;
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  while (pos + 8 <= payload.length) {
+    const code = dv.getUint32(pos, false);
+    const aFlags = payload[pos + 4];
+    const len = (payload[pos + 5] << 16) | (payload[pos + 6] << 8) | payload[pos + 7];
+    const hdrSz = (aFlags & 0x80) ? 12 : 8;
+    if (len < hdrSz || pos + len > payload.length) break;
+    const data = payload.subarray(pos + hdrSz, pos + len);
+    const avpName = DIAM_AVP_NAMES[code] || `AVP-${code}`;
+    let valStr = "";
+
+    if ([1, 263, 264, 283, 293, 296, 600, 601, 602].includes(code)) {
+      valStr = dec.decode(data).replace(/\0/g, "");
+      if (code === 263) sessionId = valStr;
+      if (code === 264) originHost = valStr;
+      if (code === 293) destHost = valStr;
+      if (code === 601) pubId = valStr;
+      if (code === 1) userName = valStr;
+    } else if (code === 8 && data.length >= 4) {
+      valStr = `${data[0]}.${data[1]}.${data[2]}.${data[3]}`;
+      framedIp = valStr;
+    } else if ([258, 266, 268, 277, 416, 511, 614, 623].includes(code) && data.length >= 4) {
+      const num = new DataView(data.buffer, data.byteOffset, 4).getUint32(0, false);
+      valStr = code === 268 ? `${num} (${DIAM_RES_MAP[num] || "RESULT"})` : String(num);
+      if (code === 268) resultCode = num;
+    } else if (code === 297 && data.length >= 16) {
+      const idv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      if (idv.getUint32(0, false) === 298) {
+        expCode = idv.getUint32(12, false);
+        valStr = `Experimental-Result-Code=${expCode} (${DIAM_RES_MAP[expCode] || "ERR"})`;
+      } else valStr = `${data.length} bytes (grouped)`;
+    } else {
+      valStr = `${data.length} bytes (0x${Array.from(data.subarray(0, 12)).map(b=>b.toString(16).padStart(2,"0")).join("")})`;
+    }
+    orderedHeaders.push([`AVP ${code}: ${avpName}`, valStr]);
+    pos += (len + 3) & ~3;
+  }
+
+  if (!sessionId) sessionId = `diam-frame-${base.frame}`;
+  const effCode = expCode ?? resultCode;
+  const resName = effCode ? (DIAM_RES_MAP[effCode] || `CODE_${effCode}`) : "";
+  const isError = !isReq && effCode !== null && effCode >= 3000;
+  const sn = resolveNode(base.srcIp, "Diameter", originHost);
+  const dn = resolveNode(base.dstIp, "Diameter", destHost);
+
+  return {
+    ...base,
+    protocol: "Diameter",
+    srcNf: sn.nf, srcName: sn.name, dstNf: dn.nf, dstName: dn.name,
+    sessionId, iface, cmdCode, cmdAbbr, originHost, destHost, pubId, userName, framedIp,
+    resultCode, expCode, resName, isRequest: isReq, isError,
+    orderedHeaders,
+    decodedHeaders: Object.fromEntries(orderedHeaders),
+    summary: `Diameter ${iface} ${cmdAbbr}${!isReq && resName ? ` (${effCode} ${resName})` : ""}`
+  };
+}
+
+// ==================== 7. SESSION BUILDER, CORRELATION, URI PARSING & RCA ====================
+function parseUris(val) {
+  const sipMatch = (val || "").match(/(sips?:[^>;\s]+)/i);
+  const telMatch = (val || "").match(/(tel:[^>;\s]+)/i);
+  let sipUri = sipMatch ? sipMatch[1] : "";
+  let telUri = telMatch ? telMatch[1] : "";
+  if (!telUri && sipUri) {
+    const msisdn = sipUri.match(/sips?:(\+?[0-9]{5,18})@/i);
+    if (msisdn) telUri = `tel:${msisdn[1]}`;
+  }
+  return { sipUri, telUri };
+}
+
+function recomputeAnalysisIncremental() {
+  if (STATE.packets.length % 25 === 0) runFullAnalysis(STATE.filename || "live_stream.pcap");
+}
+
+function runFullAnalysis(filename) {
+  STATE.filename = filename;
+  const pkts = STATE.packets;
+  const t0 = pkts[0]?.tsSec || 0;
+  pkts.forEach(p => { p.relMs = Math.max(0, (p.tsSec - t0) * 1000); });
+
+  const callMap = new Map();
+  const diamMap = new Map();
+
+  for (const p of pkts) {
+    if (p.protocol === "SIP") {
+      if (!callMap.has(p.callId)) {
+        const fromParsed = parseUris(p.headersMap["from"] || p.headersMap["f"]);
+        const paiParsed = parseUris(p.headersMap["p-asserted-identity"]);
+        const toParsed = parseUris(p.headersMap["to"] || p.headersMap["t"] || p.startLine);
+        const authUser = ((p.headersMap["authorization"] || "").match(/username="([^"]+)"/i) || [])[1] || "";
+
+        callMap.set(p.callId, {
+          id: p.callId, callId: p.callId, sipEvents: [], nodeIps: new Set(),
+          initialMethod: p.method,
+          fromSipUri: paiParsed.sipUri || fromParsed.sipUri || "-",
+          toSipUri: toParsed.sipUri || "-",
+          fromTelUri: paiParsed.telUri || fromParsed.telUri || "-",
+          toTelUri: toParsed.telUri || "-",
+          impu: paiParsed.sipUri || fromParsed.sipUri || "",
+          impi: authUser,
+          sourceIp: p.srcIp
+        });
+      }
+      const c = callMap.get(p.callId);
+      c.sipEvents.push(p);
+      c.nodeIps.add(p.srcIp); c.nodeIps.add(p.dstIp);
+    } else if (p.protocol === "Diameter") {
+      const k = `${p.sessionId}::${p.cmdCode}`;
+      if (!diamMap.has(k)) {
+        diamMap.set(k, {
+          sessionId: p.sessionId, iface: p.iface, cmdAbbr: p.cmdAbbr,
+          originHost: p.originHost, destHost: p.destHost, originIp: p.srcIp, destIp: p.dstIp,
+          pubId: p.pubId, userName: p.userName, framedIp: p.framedIp,
+          resultCode: p.resultCode, expCode: p.expCode, resName: p.resName, isError: p.isError,
+          tsSec: p.tsSec, events: []
+        });
+      }
+      const d = diamMap.get(k);
+      d.events.push(p);
+      if (!p.isRequest) {
+        d.cmdAbbr = p.cmdAbbr; d.resultCode = p.resultCode; d.expCode = p.expCode;
+        d.resName = p.resName; d.isError = p.isError;
+      }
+    }
+  }
+
+  const diamList = Array.from(diamMap.values());
+  STATE.diamTxs = diamList;
+
+  STATE.calls = Array.from(callMap.values()).map(c => {
+    const corrDiam = [];
+    for (const d of diamList) {
+      let matchMethod = null;
+      if (d.pubId && (d.pubId.toLowerCase() === c.impu.toLowerCase() || (c.fromTelUri !== "-" && d.pubId.includes(c.fromTelUri.replace("tel:", ""))))) matchMethod = "Public-Identity";
+      else if (d.userName && c.impi && d.userName.toLowerCase() === c.impi.toLowerCase()) matchMethod = "User-Name (IMPI)";
+      else if (d.framedIp && d.framedIp === c.sourceIp) matchMethod = "Framed-IP-Address";
+      else if ((c.nodeIps.has(d.originIp) || c.nodeIps.has(d.destIp)) && Math.abs(d.tsSec - c.sipEvents[0].tsSec) <= 5.0) matchMethod = "Node + Time Window";
+      if (matchMethod) corrDiam.push({ ...d, matchMethod });
+    }
+    const combined = [...c.sipEvents, ...corrDiam.flatMap(d => d.events)].sort((a, b) => a.frame - b.frame);
+    return { ...c, corrDiam, combined, ...diagnoseCall(c, combined, corrDiam) };
+  });
+
+  if (STATE.calls.length && !STATE.calls.find(c => c.id === STATE.selectedCallId)) {
+    STATE.selectedCallId = STATE.calls[0].id;
+  }
+
+  renderPacketList();
+  renderCallsSummary();
+  updateInterfaceStrip();
+  if (STATE.selectedCallId) selectCallForInspection(STATE.selectedCallId);
+}
+
+function diagnoseCall(call, combined, diam) {
+  const sipEvs = combined.filter(e => e.protocol === "SIP");
+  const initM = call.initialMethod || "INVITE";
+  const allTxt = sipEvs.map(e => JSON.stringify(e.headersMap)).join(" ").toLowerCase();
+
+  let procedure = "MO Voice Call";
+  if (initM === "REGISTER") procedure = "IMS Registration";
+  else if (initM === "OPTIONS") procedure = "OPTIONS Keepalive";
+  else if (initM === "MESSAGE") procedure = "SMS over IMS";
+  else if (initM === "REFER" || sipEvs.some(e => e.method === "REFER")) procedure = "Call Transfer";
+  else if (allTxt.includes("urn:service:sos")) procedure = "Emergency Call";
+  else if (allTxt.includes("sendonly") || allTxt.includes("inactive")) procedure = "Call Hold";
+  else if (allTxt.includes("ieee-802.11")) procedure = "VoWiFi";
+  else if (allTxt.includes("3gpp-e-utran") || allTxt.includes("3gpp-nr")) procedure = "VoLTE";
+
+  const resps = sipEvs.filter(e => !e.isRequest && e.responseCode !== null);
+  const finalResp = [...resps].reverse().find(r => r.responseCode >= 200);
+  let state = "INCOMPLETE";
+  if (sipEvs.some(e => e.isRequest && e.method === "CANCEL")) state = "CANCELLED";
+  else if (!finalResp) state = sipEvs.every(e => e.isRequest) && sipEvs.length > 1 ? "TIMEOUT" : "INCOMPLETE";
+  else if (finalResp.responseCode >= 200 && finalResp.responseCode < 300) state = "SUCCESS";
+  else if (finalResp.responseCode === 486 || finalResp.responseCode === 600) state = "BUSY";
+  else if (finalResp.responseCode === 404 || finalResp.responseCode === 604) state = "USER_NOT_FOUND";
+  else if (finalResp.responseCode === 408 || finalResp.responseCode === 504) state = "TIMEOUT";
+  else if (finalResp.responseCode === 603 || finalResp.responseCode === 606) state = "DECLINED";
+  else if (finalResp.responseCode === 487) state = "CANCELLED";
+  else state = "FAILED";
+
+  let failureNode = null, failureNodeName = null, failurePacket = null;
+  if (state !== "SUCCESS") {
+    for (const ev of combined) {
+      if (ev.protocol === "SIP" && !ev.isRequest && ev.responseCode >= 400) {
+        if ((ev.responseCode === 401 || ev.responseCode === 407) && initM === "REGISTER" && sipEvs.some(l => l.frame > ev.frame && l.method === "REGISTER")) continue;
+        failureNode = ev.srcNf; failureNodeName = ev.srcName; failurePacket = ev.frame; break;
+      }
+      if (ev.protocol === "Diameter" && ev.isError) {
+        failureNode = ev.srcNf; failureNodeName = ev.srcName; failurePacket = ev.frame; break;
+      }
+    }
+  }
+
+  const violations = [];
+  for (const ev of sipEvs) {
+    if (!ev.isRequest && (ev.responseCode === 180 || ev.responseCode === 183) && ((ev.headersMap["require"] || "").toLowerCase().includes("100rel") || ev.headersMap["rseq"])) {
+      if (!sipEvs.some(l => l.frame > ev.frame && l.isRequest && l.method === "PRACK")) {
+        violations.push({ spec:"TS 24.229 §5.1.3", severity:"HIGH", title:"Missing PRACK for 100rel", desc:`Frame #${ev.frame} sent SIP ${ev.responseCode} with 100rel/RSeq, but no PRACK followed.` });
+      }
+    }
+  }
+  if (initM === "REGISTER" && sipEvs.some(e => e.responseCode === 200) && !sipEvs.some(e => e.responseCode === 401)) {
+    violations.push({ spec:"TS 24.229 §5.1.1", severity:"HIGH", title:"REGISTER 200 OK Without 401 Challenge", desc:"S-CSCF accepted registration without AKA 401 challenge." });
+  }
+  for (const d of diam) {
+    if (d.isError) violations.push({ spec: d.iface === "Rx" ? "TS 29.214 Rx" : "TS 29.228 Cx", severity:"CRITICAL", title:`Diameter ${d.iface} ${d.cmdAbbr} Error`, desc:`${d.originHost || d.originIp} returned ${d.expCode || d.resultCode} (${d.resName}).` });
+  }
+
+  const score = Math.max(0, 100 - violations.reduce((a, v) => a + (v.severity === "CRITICAL" ? 30 : 20), 0));
+  const code = finalResp?.responseCode;
+  const kbItem = LOCAL_3GPP_DB.find(k => k.code.startsWith(`${code} `));
+  const causes = [...diam.filter(d=>d.isError).map(d=>`Diameter ${d.iface} ${d.cmdAbbr}: ${d.resName}`), ...(kbItem ? [kbItem.meaning, kbItem.context] : [])];
+  const checks = kbItem ? [kbItem.action] : [`Inspect logs on ${failureNodeName || "core node"} at frame #${failurePacket || "-"}`];
+
+  return {
+    procedure, state, finalCode: code || null, finalReason: finalResp?.reasonPhrase || state,
+    failureNode, failureNodeName, failurePacket, violations, complianceScore: score,
+    rca: { reason: finalResp ? `${code} ${finalResp.reasonPhrase}` : state, causes, checks, evidence: [failurePacket].filter(Boolean) }
+  };
+}
+
+// ==================== 8. RENDERING FUNCTIONS ====================
+function updateInterfaceStrip() {
+  const c = STATE.protoCounts;
+  document.getElementById("iface-counters-strip").innerHTML = Object.entries(c).map(([p, n]) =>
+    `<span class="iface-pill"><span class="badge ${p==='SIP'?'b-sip':p==='Diameter'?'b-diam':'b-proto'}">${p}</span> ${n}</span>`
+  ).join("");
+}
+
+function renderPacketList() {
+  const pf = document.getElementById("pkt-proto-filter").value;
+  const tf = (document.getElementById("pkt-text-filter").value || "").toLowerCase();
+  const rows = STATE.packets.filter(p => {
+    if (pf && p.protocol !== pf) return false;
+    if (tf && !`${p.srcIp} ${p.dstIp} ${p.summary} ${p.callId || ""} ${p.sessionId || ""}`.toLowerCase().includes(tf)) return false;
+    return true;
+  }).slice(0, 1000);
+
+  document.getElementById("dissector-packet-body").innerHTML = rows.map(p => `
+    <tr onclick="inspectPacket(${p.frame})" class="${p.isError ? "row-err" : ""}">
+      <td class="mono">#${p.frame}</td>
+      <td class="mono">${p.relMs.toFixed(1)} ms</td>
+      <td><span class="badge ${p.protocol==='SIP'?'b-sip':p.protocol==='Diameter'?'b-diam':'b-proto'}">${p.protocol}</span></td>
+      <td>${p.transport}</td>
+      <td class="mono">${p.srcIp}:${p.srcPort ?? ""}</td>
+      <td class="mono">${p.dstIp}:${p.dstPort ?? ""}</td>
+      <td>${p.len}</td>
+      <td>${esc(p.summary)}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No matching packets.</td></tr>`;
+}
+
+function inspectPacket(frameNum) {
+  const pkt = STATE.packets.find(p => p.frame === frameNum);
+  if (!pkt) return;
+  document.getElementById("sel-pkt-label").textContent = `Frame #${pkt.frame} [${pkt.protocol}]`;
+  const pairs = pkt.orderedHeaders || Object.entries(pkt.decodedHeaders || {});
+  document.getElementById("sel-pkt-headers").innerHTML = pairs.map(([k, v]) =>
+    `<div class="hdr-key">${esc(k)}</div><div class="hdr-val">${esc(v)}</div>`
+  ).join("");
+}
+
+function renderCallsSummary() {
+  const total = STATE.calls.length;
+  const ok = STATE.calls.filter(c => c.state === "SUCCESS").length;
+  const fail = total - ok;
+
+  document.getElementById("sum-attempts").textContent = total;
+  document.getElementById("sum-file").textContent = STATE.filename || "No trace";
+  document.getElementById("sum-success").textContent = ok;
+  document.getElementById("sum-rate").textContent = total ? `${Math.round((ok/total)*100)}% success` : "0% success";
+  document.getElementById("sum-failed").textContent = fail;
+  document.getElementById("sum-failrate").textContent = total ? `${Math.round((fail/total)*100)}% failure` : "0% failure";
+  document.getElementById("sum-diam").textContent = STATE.diamTxs.length;
+
+  const q = (document.getElementById("call-search-q").value || "").toLowerCase();
+  const st = document.getElementById("call-state-filter").value;
+  const filtered = STATE.calls.filter(c => {
+    if (st && c.state !== st) return false;
+    if (q) {
+      const hay = `${c.callId} ${c.fromSipUri} ${c.toSipUri} ${c.fromTelUri} ${c.toTelUri} ${c.corrDiam.map(d=>d.sessionId).join(" ")}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  document.getElementById("calls-summary-body").innerHTML = filtered.map(c => `
+    <tr onclick="selectCallForInspection('${escAttr(c.id)}')" class="${c.id === STATE.selectedCallId ? "selected" : ""} ${c.state !== "SUCCESS" ? "row-err" : ""}">
+      <td class="mono" style="color:var(--att-blue);font-weight:700;">${esc(c.callId)}</td>
+      <td>${esc(c.procedure)}</td>
+      <td class="mono">${esc(c.fromSipUri)}</td>
+      <td class="mono">${esc(c.toSipUri)}</td>
+      <td class="mono">${esc(c.fromTelUri)}</td>
+      <td class="mono">${esc(c.toTelUri)}</td>
+      <td><span class="badge ${c.state==='SUCCESS'?'b-ok':c.state==='FAILED'?'b-err':'b-warn'}">${c.state}</span></td>
+      <td class="mono">${c.finalCode || "-"}</td>
+      <td style="font-weight:700;color:var(--err-fg);">${esc(c.failureNodeName || "-")}</td>
+      <td><span class="badge b-diam">${c.corrDiam.length}</span></td>
+      <td style="font-weight:700;">${c.complianceScore}%</td>
+    </tr>
+  `).join("") || `<tr><td colspan="11" style="text-align:center;color:var(--text-muted);padding:20px;">No SIP calls found.</td></tr>`;
+}
+
+function selectCallForInspection(callId) {
+  STATE.selectedCallId = callId;
+  renderCallsSummary();
+  const call = STATE.calls.find(c => c.id === callId);
+  if (!call) return;
+
+  document.getElementById("call-deep-inspector").classList.remove("hidden");
+  document.getElementById("insp-callid").textContent = call.callId;
+  document.getElementById("insp-state-badge").innerHTML = `<span class="badge ${call.state==='SUCCESS'?'b-ok':'b-err'}">${call.state} (${call.finalCode || "-"})</span>`;
+
+  // Populate SIP message picker (ALL SIP headers)
+  const sipPicker = document.getElementById("sip-msg-picker");
+  sipPicker.innerHTML = call.sipEvents.map((e, i) => `<option value="${i}">#${e.frame} ${e.summary} (${e.srcName} → ${e.dstName})</option>`).join("");
+  renderSelectedSipHeaders();
+
+  // Populate Diameter message picker (ALL Diameter headers & AVPs)
+  const diamEvs = call.corrDiam.flatMap(d => d.events);
+  const diamPicker = document.getElementById("diam-msg-picker");
+  diamPicker.innerHTML = diamEvs.length
+    ? diamEvs.map((e, i) => `<option value="${i}">#${e.frame} ${e.summary} (${e.srcName} → ${e.dstName})</option>`).join("")
+    : `<option value="">No Diameter packets correlated for this call</option>`;
+  renderSelectedDiamHeaders();
+
+  // Populate RCA & 3GPP Compliance
+  document.getElementById("sub-rca").innerHTML = `
+    <div style="background:${call.state==='SUCCESS'?'#eefaf3':'#fff3f4'};border:1px solid ${call.state==='SUCCESS'?'#9ae6b4':'#f5b5b9'};border-radius:6px;padding:12px;">
+      <div style="font-weight:800;color:var(--att-navy);">Root Cause: ${esc(call.rca.reason)} | Failure Node: ${esc(call.failureNodeName || "NONE")}</div>
+      <div style="margin-top:6px;"><strong>Likely Causes:</strong> ${call.rca.causes.map(esc).join("; ") || "None"}</div>
+      <div style="margin-top:6px;"><strong>Recommended Checks:</strong> ${call.rca.checks.map(esc).join("; ")}</div>
+    </div>
+    <div style="margin-top:10px;">
+      <strong>3GPP Compliance Findings (Score ${call.complianceScore}%):</strong>
+      ${call.violations.length ? call.violations.map(v => `<div style="margin-top:6px;padding:8px;border:1px solid #f5d08a;background:#fff9eb;border-radius:6px;"><strong>[${esc(v.spec)}] ${esc(v.title)}</strong><div>${esc(v.desc)}</div></div>`).join("") : `<div style="color:var(--ok-fg);margin-top:6px;">All checked 3GPP TS 24.229 / 23.228 / 29.228 / 29.229 rules passed.</div>`}
+    </div>`;
+
+  // Populate Call Packet Timeline
+  document.getElementById("insp-pkts-body").innerHTML = call.combined.map(e => `
+    <tr class="${e.isError?'row-err':''}"><td class="mono">#${e.frame}</td><td class="mono">${e.relMs.toFixed(1)} ms</td>
+    <td><span class="badge ${e.protocol==='SIP'?'b-sip':'b-diam'}">${e.protocol}</span></td>
+    <td>${esc(e.srcName)} (${e.srcIp})</td><td>${esc(e.dstName)} (${e.dstIp})</td><td>${esc(e.summary)}</td></tr>
+  `).join("");
+
+  renderCapturedDiagram(call);
+}
+
+function renderSelectedSipHeaders() {
+  const call = STATE.calls.find(c => c.id === STATE.selectedCallId);
+  const idx = parseInt(document.getElementById("sip-msg-picker").value || "0", 10);
+  const ev = call?.sipEvents[idx];
+  if (!ev) { document.getElementById("sip-headers-grid").innerHTML = ""; return; }
+  document.getElementById("sip-headers-grid").innerHTML = ev.orderedHeaders.map(([k, v]) =>
+    `<div class="hdr-key">${esc(k)}</div><div class="hdr-val">${esc(v)}</div>`
+  ).join("");
+}
+
+function renderSelectedDiamHeaders() {
+  const call = STATE.calls.find(c => c.id === STATE.selectedCallId);
+  const diamEvs = call ? call.corrDiam.flatMap(d => d.events) : [];
+  const idx = parseInt(document.getElementById("diam-msg-picker").value || "0", 10);
+  const ev = diamEvs[idx];
+  if (!ev) {
+    document.getElementById("diam-headers-grid").innerHTML = `<div class="hdr-key">Diameter</div><div class="hdr-val">No Diameter transactions correlated with this SIP session.</div>`;
+    return;
+  }
+  document.getElementById("diam-headers-grid").innerHTML = ev.orderedHeaders.map(([k, v]) =>
+    `<div class="hdr-key">${esc(k)}</div><div class="hdr-val">${esc(v)}</div>`
+  ).join("");
+}
+
+// ==================== 9. CODES & 3GPP INFO TAB ====================
+function renderKnowledgeTab() {
+  const q = (document.getElementById("kb-search").value || "").toLowerCase();
+  const cat = document.getElementById("kb-category").value;
+  const rows = LOCAL_3GPP_DB.filter(item => {
+    if (cat !== "all" && item.cat !== cat) return false;
+    if (q && !`${item.cat} ${item.code} ${item.meaning} ${item.context} ${item.action}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  document.getElementById("kb-table-body").innerHTML = rows.map(r => `
+    <tr>
+      <td><span class="badge ${r.cat==='4xx'||r.cat==='5xx'||r.cat==='6xx'?'b-err':r.cat==='2xx'?'b-ok':r.cat==='diameter'?'b-diam':'b-sip'}">${r.cat.toUpperCase()}</span></td>
+      <td class="mono" style="font-weight:700;">${esc(r.code)}</td>
+      <td>${esc(r.meaning)}</td>
+      <td style="color:var(--text-muted);">${esc(r.context)}</td>
+      <td style="color:var(--att-blue);font-weight:600;">${esc(r.action)}</td>
+    </tr>
+  `).join("");
+}
+
+// ==================== 10. DIAGRAM FLOWS TAB ====================
+function setLadderView(v) {
+  STATE.ladderView = v;
+  const call = STATE.calls.find(c => c.id === STATE.selectedCallId);
+  if (call) renderCapturedDiagram(call);
+}
+
+function renderCapturedDiagram(call) {
+  const body = document.getElementById("diagram-captured-body");
+  const order = ["UE", "SBC", "P-CSCF", "I-CSCF", "S-CSCF", "TAS", "HSS", "PCRF"];
+  const actorMap = new Map();
+  call.combined.forEach(e => {
+    actorMap.set(e.srcName, { label: e.srcName, nf: e.srcNf, ip: e.srcIp });
+    actorMap.set(e.dstName, { label: e.dstName, nf: e.dstNf, ip: e.dstIp });
+  });
+  const actors = Array.from(actorMap.values()).sort((a, b) => (order.indexOf(a.nf)===-1?99:order.indexOf(a.nf)) - (order.indexOf(b.nf)===-1?99:order.indexOf(b.nf)));
+
+  if (STATE.ladderView === "ascii") {
+    const lines = [actors.map(a => a.label).join(" | "), "-".repeat(72)];
+    call.combined.forEach(s => lines.push(`#${s.frame} +${s.relMs.toFixed(1)}ms  ${s.srcName} ${s.isRequest?"-->":"<--"} ${s.dstName} : [${s.protocol}] ${s.summary}${s.frame===call.failurePacket?" [X FAILURE]":""}`));
+    body.innerHTML = `<pre class="code-block">${esc(lines.join("\n"))}</pre>`;
+    return;
+  }
+  if (STATE.ladderView === "mermaid") {
+    const lines = ["sequenceDiagram", ...actors.map(a => `    participant ${a.label}`), ...call.combined.map(s => `    ${s.srcName}${s.isRequest?"->>":"-->>"}${s.dstName}: #${s.frame} ${s.summary}`)];
+    body.innerHTML = `<pre class="code-block">${esc(lines.join("\n"))}</pre>`;
+    return;
+  }
+
+  const idxMap = new Map(actors.map((a, i) => [a.label, i]));
+  const hdr = `<div class="ladder-actors" style="grid-template-columns:repeat(${actors.length}, minmax(130px, 1fr))">
+    ${actors.map(a => `<div class="actor-pill ${call.failureNodeName===a.label?"fail":""}"><div style="font-weight:800;">${esc(a.label)}</div><div style="font-size:10.5px;color:var(--att-blue);">${a.nf} (${a.ip})</div></div>`).join("")}
+  </div>`;
+  const steps = call.combined.map(s => {
+    const fi = idxMap.get(s.srcName) ?? 0, ti = idxMap.get(s.dstName) ?? 0;
+    const li = Math.min(fi, ti), ri = Math.max(fi, ti);
+    const leftPct = ((li + 0.5) / actors.length) * 100;
+    const widthPct = Math.max(14, ((ri - li) / actors.length) * 100);
+    const right = ti >= fi;
+    const color = s.isError ? "#dc2626" : s.protocol === "Diameter" ? "#7c3aed" : "#0057b8";
+    return `<div style="display:flex;align-items:center;padding:7px 0;border-bottom:1px dashed #edf2f7;">
+      <div class="mono" style="width:76px;font-size:11px;color:var(--text-muted);">#${s.frame}</div>
+      <div style="flex:1;"><div style="margin-left:${leftPct}%;width:${widthPct}%;text-align:center;">
+        <div style="font-size:11.5px;font-weight:${s.isError?700:600};color:${color};margin-bottom:3px;">[${s.protocol}] ${esc(s.summary)}</div>
+        <div style="border-top:2px ${s.isRequest?"solid":"dashed"} ${color};position:relative;">
+          <span style="position:absolute;top:-10px;${right?"right:-4px":"left:-4px"};color:${color};font-weight:800;">${right?"▶":"◀"}</span>
+        </div>
+      </div></div>
+    </div>`;
+  }).join("");
+  body.innerHTML = `<div class="ladder-box"><div style="min-width:${Math.max(600, actors.length * 145)}px">${hdr}${steps}</div></div>`;
+}
+
+const REF_FLOWS = {
+  reg: `UE                  P-CSCF               I-CSCF                HSS                 S-CSCF
+ |--- REGISTER ------>|                     |                     |                     |
+ |                    |--- REGISTER ------->|                     |                     |
+ |                    |                     |--- Cx UAR --------->|                     |
+ |                    |                     |<-- Cx UAA ----------|                     |
+ |                    |                     |--- REGISTER ------------------------------->|
+ |                    |                     |                     |<-- Cx MAR ----------|
+ |                    |                     |                     |--- Cx MAA (AKA) --->|
+ |<-- 401 Unauth -----|<-- 401 Unauth ------|<-- 401 Unauth ------------------------------|
+ |--- REGISTER(Auth)->|--- REGISTER ------->|--- REGISTER ------------------------------->|
+ |                    |                     |                     |<-- Cx SAR ----------|
+ |                    |                     |                     |--- Cx SAA (iFC) --->|
+ |<-- 200 OK ---------|<-- 200 OK ----------|<-- 200 OK ---------------------------------|`,
+  volte_mo: `UE                  P-CSCF               S-CSCF                TAS                 PCRF
+ |--- INVITE (SDP) -->|                     |                     |                     |
+ |<-- 100 Trying -----|--- INVITE (ISC) --->|--- INVITE --------->|                     |
+ |                    |                     |<-- 183 (100rel) ----|                     |
+ |                    |--- Rx AAR ------------------------------->|------------------->|
+ |                    |<-- Rx AAA (2001 Dedicated Bearer) --------|<-------------------|
+ |<-- 183 SessionProg-|                     |                     |                     |
+ |--- PRACK --------->|--- PRACK ---------->|--- PRACK ---------->|                     |
+ |<-- 200 OK (PRACK)--|<-- 200 OK (PRACK) --|<-- 200 OK (PRACK) --|                     |
+ |<-- 180 Ringing ----|<-- 180 Ringing -----|<-- 180 Ringing -----|                     |
+ |<-- 200 OK (INVITE)-|<-- 200 OK (INVITE)--|<-- 200 OK (INVITE)--|                     |
+ |--- ACK ----------->|--- ACK ------------>|--- ACK ------------>|                     |
+ |<================= Bidirectional RTP Voice Media (AMR-WB / EVS) ====================>|`,
+  volte_mt: `Orig SBC/CSCF       I-CSCF                HSS                 S-CSCF               TAS                 Term UE
+ |--- INVITE -------->|                     |                     |                   |                     |
+ |                    |--- Cx LIR --------->|                     |                   |                     |
+ |                    |<-- Cx LIA (S-CSCF)->|                     |                   |                     |
+ |                    |--- INVITE ------------------------------->|--- INVITE ------->|                     |
+ |                    |                     |                     |<-- INVITE --------|--- INVITE --------->|
+ |<-- 180 / 200 OK ---|<------------------------------------------|-------------------|<-- 180 / 200 OK ---|`,
+  emergency: `UE                  P-CSCF               E-CSCF               LRF/RDF             PSAP/MGCF
+ |--- INVITE (urn:service:sos) ->|          |                     |                     |
+ |                    |--- INVITE --------->|                     |                     |
+ |                    |                     |--- Location Req --->|                     |
+ |                    |                     |<-- PSAP Route ------|                     |
+ |                    |                     |--- INVITE ------------------------------->|`,
+  srvcc: `UE (LTE)            MME                MSC Server (eSRVCC)     ATCF / I-CSCF         TAS (Remote)
+ |--- Meas Report --->|                     |                     |                     |
+ |                    |--- Sv PS-to-CS ---->|                     |                     |
+ |                    |                     |--- INVITE (STN-SR)->|                     |
+ |                    |                     |                     |--- re-INVITE ------>|
+ |<-- HO Command -----|                     |<-- 200 OK + ACK ----|<-- 200 OK ----------|`,
+  hold_transfer: `UE-A                P-CSCF / S-CSCF       TAS                  UE-B                 UE-C
+ |--- re-INVITE (a=sendonly) -------------->|--- re-INVITE ------>| (Call Hold)          |
+ |<-- 200 OK (a=recvonly) ------------------|<-- 200 OK ----------|                      |
+ |--- REFER (Refer-To: UE-C) -------------->|--- INVITE ------------------------------->| (Transfer)`
+};
+
+function renderReferenceFlow() {
+  const key = document.getElementById("ref-flow-select").value;
+  document.getElementById("ref-flow-body").innerHTML = `<pre class="code-block">${esc(REF_FLOWS[key] || "")}</pre>`;
+}
+
+// ==================== 11. OFFLINE TROUBLESHOOTER (vshark IMS Evidence-grounded) ====================
+function askTroubleshooter(question) {
+  const q = (question || "").trim();
+  if (!q) return;
+  const log = document.getElementById("chat-log");
+  log.innerHTML += `<div class="msg-user">${esc(q)}</div>`;
+
+  const ql = q.toLowerCase();
+  const call = STATE.calls.find(c => c.id === STATE.selectedCallId);
+  const parts = [];
+
+  // 1. Check loaded PCAP call context first
+  if (call && (ql.includes("why") || ql.includes("fail") || ql.includes("this call") || ql.includes("node") || ql.includes("sip header") || ql.includes("diameter"))) {
+    if (ql.includes("sip header")) {
+      const ev = call.sipEvents[0];
+      parts.push(`SIP Headers for ${call.callId} (Frame #${ev?.frame}):\n` + (ev ? ev.orderedHeaders.slice(0, 14).map(([k, v]) => `• ${k}: ${v}`).join("\n") : "None"));
+    } else if (ql.includes("diameter")) {
+      parts.push(call.corrDiam.length
+        ? `Correlated Diameter for ${call.callId}:\n` + call.corrDiam.map(d => `• ${d.iface} ${d.cmdAbbr} (${d.sessionId}): ${d.expCode || d.resultCode || "OK"} ${d.resName}`).join("\n")
+        : `No Diameter Cx/Rx transactions were correlated with ${call.callId}.`);
+    } else {
+      parts.push(call.state === "SUCCESS"
+        ? `Call ${call.callId} succeeded (${call.finalCode} OK, ${call.procedure}).`
+        : `Call failed at ${call.failureNodeName || "UNKNOWN"}.\nReason: ${call.rca.reason}\nEvidence: Packet(s) #${call.rca.evidence.join(", #")}\nFrom SIP: ${call.fromSipUri} -> To SIP: ${call.toSipUri}\nRecommended checks:\n• ${call.rca.checks.join("\n• ")}`);
+    }
+  }
+
+  // 2. Always search the offline 3GPP Knowledge Database for matching concepts/codes
+  const tokens = ql.split(/[^a-z0-9.]+/).filter(t => t.length >= 2);
+  const matches = LOCAL_3GPP_DB.map(item => {
+    const hay = `${item.cat} ${item.code} ${item.meaning} ${item.context} ${item.action}`.toLowerCase();
+    let score = 0;
+    for (const tok of tokens) { if (hay.includes(tok)) score += (item.code.toLowerCase().includes(tok) ? 3 : 1); }
+    return { item, score };
+  }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+
+  if (matches.length && (parts.length === 0 || ql.includes("what") || ql.includes("explain") || /\d{3,4}/.test(ql))) {
+    parts.push("Offline 3GPP Knowledge Base:\n" + matches.map(m =>
+      `[${m.item.code}]\n• Meaning: ${m.item.meaning}\n• 3GPP Context: ${m.item.context}\n• Action: ${m.item.action}`
+    ).join("\n\n"));
+  }
+
+  if (parts.length === 0) {
+    parts.push("No exact match found. Try asking about a SIP code (e.g. 183, 403, 480, 503), Diameter command (UAR, MAR, SAR, LIR, AAR, 5001, 5063), Q.850 cause, header (PAI, PANI, 100rel PRACK), or load a PCAP trace.");
+  }
+
+  log.innerHTML += `<div class="msg-bot">${esc(parts.join("\n\n"))}</div>`;
+  log.scrollTop = log.scrollHeight;
+}
+
+// ==================== 12. TOPOLOGY & HELPERS ====================
+function renderTopology() {
+  document.getElementById("topo-table-body").innerHTML = TOPOLOGY.map(t =>
+    `<tr><td style="font-weight:700;">${esc(t.name)}</td><td><span class="badge b-sip">${esc(t.nf)}</span></td><td class="mono">${esc(t.ip)}</td><td class="mono">${esc(t.host || "-")}</td></tr>`
+  ).join("");
+}
+
+function addTopology() {
+  TOPOLOGY.push({
+    name: document.getElementById("t-name").value.trim(),
+    nf: document.getElementById("t-nf").value,
+    ip: document.getElementById("t-ip").value.trim(),
+    host: document.getElementById("t-host").value.trim()
+  });
+  renderTopology();
+}
+
+function base64ToUint8(b64) {
+  const bin = atob(b64);
+  const arr = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return arr;
+}
+function esc(s) { return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
+function escAttr(s) { return String(s ?? "").replace(/'/g,"\\'"); }
+
+// Initial boot (NO demo auto-loaded!)
+renderKnowledgeTab();
+renderReferenceFlow();
+renderTopology();
+connectAgent();
+</script>
+</body>
+</html>

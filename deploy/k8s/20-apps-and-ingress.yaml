@@ -1,0 +1,193 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-copilot-api
+  namespace: ims-copilot
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ims-copilot-api
+  template:
+    metadata:
+      labels:
+        app: ims-copilot-api
+    spec:
+      containers:
+        - name: api
+          image: ims-copilot/backend:1.0.0
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: ims-copilot-config
+            - secretRef:
+                name: ims-copilot-secrets
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "512Mi"
+            limits:
+              cpu: "2"
+              memory: "2Gi"
+          volumeMounts:
+            - name: captures-vol
+              mountPath: /data/captures
+      volumes:
+        - name: captures-vol
+          persistentVolumeClaim:
+            claimName: ims-captures-rwx-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ims-copilot-api
+  namespace: ims-copilot
+spec:
+  selector:
+    app: ims-copilot-api
+  ports:
+    - port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-copilot-worker
+  namespace: ims-copilot
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: ims-copilot-worker
+  template:
+    metadata:
+      labels:
+        app: ims-copilot-worker
+    spec:
+      containers:
+        - name: worker
+          image: ims-copilot/backend:1.0.0
+          command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=4"]
+          envFrom:
+            - configMapRef:
+                name: ims-copilot-config
+            - secretRef:
+                name: ims-copilot-secrets
+          resources:
+            requests:
+              cpu: "1"
+              memory: "1Gi"
+            limits:
+              cpu: "4"
+              memory: "4Gi"
+          volumeMounts:
+            - name: captures-vol
+              mountPath: /data/captures
+      volumes:
+        - name: captures-vol
+          persistentVolumeClaim:
+            claimName: ims-captures-rwx-pvc
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: ims-copilot-worker-hpa
+  namespace: ims-copilot
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: ims-copilot-worker
+  minReplicas: 2
+  maxReplicas: 16
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-copilot-frontend
+  namespace: ims-copilot
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ims-copilot-frontend
+  template:
+    metadata:
+      labels:
+        app: ims-copilot-frontend
+    spec:
+      containers:
+        - name: frontend
+          image: ims-copilot/frontend:1.0.0
+          ports:
+            - containerPort: 3000
+          env:
+            - name: NEXT_PUBLIC_API_BASE_URL
+              value: "https://ims-copilot.telecom.local/api/v1"
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ims-copilot-frontend
+  namespace: ims-copilot
+spec:
+  selector:
+    app: ims-copilot-frontend
+  ports:
+    - port: 3000
+      targetPort: 3000
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ims-copilot-ingress
+  namespace: ims-copilot
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "128m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "600"
+spec:
+  rules:
+    - host: ims-copilot.telecom.local
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: ims-copilot-api
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ims-copilot-frontend
+                port:
+                  number: 3000

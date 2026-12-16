@@ -1,0 +1,121 @@
+# Red Hat OpenShift Container Platform (OCP 4.x) Deployment Bundle
+# Compatible with restricted-v2 SCC (no root, group-0 writable, OpenShift Routes)
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ims-copilot-web
+  namespace: ims-copilot
+  annotations:
+    haproxy.router.openshift.io/timeout: 600s
+spec:
+  to:
+    kind: Service
+    name: ims-copilot-frontend
+  port:
+    targetPort: 3000
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: ims-copilot-api
+  namespace: ims-copilot
+  annotations:
+    haproxy.router.openshift.io/timeout: 600s
+spec:
+  path: /api
+  to:
+    kind: Service
+    name: ims-copilot-api
+  port:
+    targetPort: 8000
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-copilot-api-ocp
+  namespace: ims-copilot
+  labels:
+    app: ims-copilot-api
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: ims-copilot-api
+  template:
+    metadata:
+      labels:
+        app: ims-copilot-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: api
+          image: image-registry.openshift-image-registry.svc:5000/ims-copilot/backend:1.0.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: ims-copilot-config
+            - secretRef:
+                name: ims-copilot-secrets
+          volumeMounts:
+            - name: captures-vol
+              mountPath: /data/captures
+      volumes:
+        - name: captures-vol
+          persistentVolumeClaim:
+            claimName: ims-captures-rwx-pvc
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ims-copilot-worker-ocp
+  namespace: ims-copilot
+  labels:
+    app: ims-copilot-worker
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: ims-copilot-worker
+  template:
+    metadata:
+      labels:
+        app: ims-copilot-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: image-registry.openshift-image-registry.svc:5000/ims-copilot/backend:1.0.0
+          command: ["celery", "-A", "app.workers.celery_app", "worker", "--loglevel=INFO", "--concurrency=4"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          envFrom:
+            - configMapRef:
+                name: ims-copilot-config
+            - secretRef:
+                name: ims-copilot-secrets
+          volumeMounts:
+            - name: captures-vol
+              mountPath: /data/captures
+      volumes:
+        - name: captures-vol
+          persistentVolumeClaim:
+            claimName: ims-captures-rwx-pvc
