@@ -34,7 +34,7 @@ TSHARK_FIELDS: list[str] = [
     "udp.dstport",                # 11
     "sctp.srcport",               # 12
     "sctp.dstport",               # 13
-    # SIP fields
+    # SIP fields (all occurrences aggregated with | for Via / Record-Route / Route)
     "sip.Call-ID",                # 14
     "sip.Method",                 # 15
     "sip.Status-Code",            # 16
@@ -45,40 +45,54 @@ TSHARK_FIELDS: list[str] = [
     "sip.CSeq",                   # 21
     "sip.Via",                    # 22
     "sip.Contact",                # 23
-    "sip.P-Asserted-Identity",    # 24
-    "sip.P-Access-Network-Info",  # 25
-    "sip.Reason",                 # 26
-    "sip.User-Agent",             # 27
-    "sip.Require",                # 28
-    "sip.Supported",              # 29
-    "sip.RSeq",                   # 30
-    "sip.RAck",                   # 31
-    "sip.Authorization",          # 32
-    "sip.WWW-Authenticate",       # 33
-    "sip.Content-Type",           # 34
-    "sdp.media.proto",            # 35
-    "sdp.media_attr",             # 36
+    "sip.Record-Route",           # 24
+    "sip.Route",                  # 25
+    "sip.Expires",                # 26
+    "sip.P-Asserted-Identity",    # 27
+    "sip.P-Access-Network-Info",  # 28
+    "sip.P-Charging-Vector",      # 29
+    "sip.icid_value",             # 30
+    "sip.P-Charging-Function-Addresses",  # 31
+    "sip.P-Visited-Network-ID",   # 32
+    "sip.Max-Forwards",           # 33
+    "sip.Session-Expires",        # 34
+    "sip.Privacy",                # 35
+    "sip.History-Info",           # 36
+    "sip.Diversion",              # 37
+    "sip.Allow",                  # 38
+    "sip.Reason",                 # 39
+    "sip.User-Agent",             # 40
+    "sip.Server",                 # 41
+    "sip.Require",                # 42
+    "sip.Supported",              # 43
+    "sip.RSeq",                   # 44
+    "sip.RAck",                   # 45
+    "sip.Authorization",          # 46
+    "sip.WWW-Authenticate",       # 47
+    "sip.Content-Type",           # 48
+    "sdp.media.proto",            # 49
+    "sdp.media_attr",             # 50
     # Diameter fields
-    "diameter.cmd.code",          # 37
-    "diameter.flags.request",     # 38
-    "diameter.applicationId",     # 39
-    "diameter.Session-Id",        # 40
-    "diameter.Origin-Host",       # 41
-    "diameter.Destination-Host",  # 42
-    "diameter.Result-Code",       # 43
-    "diameter.Experimental-Result-Code",  # 44
-    "diameter.Public-Identity",   # 45
-    "diameter.User-Name",         # 46
-    "diameter.Framed-IP-Address", # 47
+    "diameter.cmd.code",          # 51
+    "diameter.flags.request",     # 52
+    "diameter.applicationId",     # 53
+    "diameter.Session-Id",        # 54
+    "diameter.Origin-Host",       # 55
+    "diameter.Destination-Host",  # 56
+    "diameter.Result-Code",       # 57
+    "diameter.Experimental-Result-Code",  # 58
+    "diameter.Public-Identity",   # 59
+    "diameter.User-Name",         # 60
+    "diameter.Framed-IP-Address", # 61
     # DNS / HTTP2 / RTP / RTCP / TLS fields
-    "dns.qry.name",               # 48
-    "dns.flags.rcode",            # 49
-    "http2.headers.method",       # 50
-    "http2.headers.path",         # 51
-    "http2.headers.status",       # 52
-    "rtp.ssrc",                   # 53
-    "rtcp.ssrc.fraction",         # 54
-    "tls.handshake.type",         # 55
+    "dns.qry.name",               # 62
+    "dns.flags.rcode",            # 63
+    "http2.headers.method",       # 64
+    "http2.headers.path",         # 65
+    "http2.headers.status",       # 66
+    "rtp.ssrc",                   # 67
+    "rtcp.ssrc.fraction",         # 68
+    "tls.handshake.type",         # 69
 ]
 
 # Display filter limiting tshark output to IMS-relevant protocols
@@ -107,7 +121,7 @@ def _safe_int(val: str) -> int | None:
     if not val:
         return None
     try:
-        return int(val.split(",")[0].strip())
+        return int(val.split("|")[0].split(",")[0].strip())
     except ValueError:
         return None
 
@@ -215,7 +229,9 @@ def build_tshark_command(pcap_path: Path, tshark_bin: str = "tshark") -> list[st
         "-E",
         "separator=/t",
         "-E",
-        "occurrence=f",
+        "occurrence=a",
+        "-E",
+        "aggregator=|",
         "-E",
         "quote=n",
     ]

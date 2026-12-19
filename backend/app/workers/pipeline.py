@@ -44,7 +44,10 @@ logger = structlog.get_logger(__name__)
 @dataclass(slots=True)
 class SipCallAccumulator:
     call_id: str
+    icid_value: str | None = None
     db_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    call_ids: set[str] = field(default_factory=set)
+    cseqs: list[str] = field(default_factory=list)
     messages: list[ParsedSipMessage] = field(default_factory=list)
     events: list[EventSnapshot] = field(default_factory=list)
     node_ips: set[str] = field(default_factory=set)
@@ -59,6 +62,12 @@ class SipCallAccumulator:
     source_ip: str | None = None
     destination_ip: str | None = None
     q850_cause: int | None = None
+    contact: str | None = None
+    p_ani: str | None = None
+    record_route: str | None = None
+    via: str | None = None
+    expires: str | None = None
+    p_charging_vector: str | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
     has_media_rtp: bool = False
@@ -123,6 +132,8 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
         )
 
         call_accs: dict[str, SipCallAccumulator] = {}
+        call_id_to_key: dict[str, str] = {}
+        icid_to_key: dict[str, str] = {}
         diam_accs: dict[tuple[str, int], DiamAccumulator] = {}
         rtp_ips: set[str] = set()
         event_batch: list[dict[str, Any]] = []
@@ -199,10 +210,40 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
 
             sip_call_db_id: uuid.UUID | None = None
             if sip_msg:
-                acc = call_accs.get(sip_msg.call_id)
+                icid = sip_msg.icid_value
+                # Unique call resolution: prefer sip.icid_value (P-Charging-Vector) across B2BUA legs,
+                # transitively merging any matching Call-ID legs into one unique call.
+                key = None
+                if icid and icid in icid_to_key:
+                    key = icid_to_key[icid]
+                elif sip_msg.call_id in call_id_to_key:
+                    key = call_id_to_key[sip_msg.call_id]
+                elif icid:
+                    key = f"icid:{icid}"
+                else:
+                    key = f"cid:{sip_msg.call_id}"
+
+                if icid and key != f"icid:{icid}" and key in call_accs and not call_accs[key].icid_value:
+                    # Upgrade earlier Call-ID-only leg with discovered ICID
+                    call_accs[key].icid_value = icid
+                    icid_to_key[icid] = key
+
+                acc = call_accs.get(key)
                 if acc is None:
-                    acc = SipCallAccumulator(call_id=sip_msg.call_id, start_time=pkt.timestamp)
-                    call_accs[sip_msg.call_id] = acc
+                    acc = SipCallAccumulator(
+                        call_id=sip_msg.call_id,
+                        icid_value=icid,
+                        start_time=pkt.timestamp,
+                    )
+                    call_accs[key] = acc
+
+                call_id_to_key[sip_msg.call_id] = key
+                if icid:
+                    icid_to_key[icid] = key
+                acc.call_ids.add(sip_msg.call_id)
+                if sip_msg.cseq and sip_msg.cseq not in acc.cseqs:
+                    acc.cseqs.append(sip_msg.cseq)
+
                 sip_call_db_id = acc.db_id
                 acc.end_time = pkt.timestamp
                 acc.messages.append(sip_msg)
@@ -218,6 +259,12 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
                 acc.callee_msisdn = acc.callee_msisdn or sip_msg.callee_msisdn
                 acc.impu = acc.impu or sip_msg.impu
                 acc.impi = acc.impi or sip_msg.impi
+                acc.contact = acc.contact or sip_msg.contact
+                acc.p_ani = acc.p_ani or sip_msg.p_ani
+                acc.record_route = acc.record_route or sip_msg.record_route
+                acc.via = acc.via or sip_msg.via
+                acc.expires = acc.expires or sip_msg.expires
+                acc.p_charging_vector = acc.p_charging_vector or sip_msg.p_charging_vector
                 if sip_msg.q850_cause is not None:
                     acc.q850_cause = sip_msg.q850_cause
 
@@ -376,10 +423,10 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
             window_sec=settings.diameter_correlation_window_sec,
         )
 
-        # Group correlated Diameter sessions per SIP Call-ID
-        call_diam_map: dict[str, list[DiameterTxCandidate]] = defaultdict(list)
-        call_diam_events: dict[str, list[EventSnapshot]] = defaultdict(list)
-        call_diam_ids: dict[str, list[str]] = defaultdict(list)
+        # Group correlated Diameter sessions per unique SipCallAccumulator.db_id
+        call_diam_map: dict[uuid.UUID, list[DiameterTxCandidate]] = defaultdict(list)
+        call_diam_events: dict[uuid.UUID, list[EventSnapshot]] = defaultdict(list)
+        call_diam_ids: dict[uuid.UUID, list[str]] = defaultdict(list)
 
         # --- ANALYSIS PHASE (State, Failure Point, Ladder, 3GPP, RCA) ---
         db.execute(
@@ -394,11 +441,12 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
             match = matches.get(idx)
             matched_call_db_id: uuid.UUID | None = None
             if match:
-                matched_acc = call_accs[match.call_id]
+                resolved_key = call_id_to_key.get(match.call_id, f"cid:{match.call_id}")
+                matched_acc = call_accs[resolved_key]
                 matched_call_db_id = matched_acc.db_id
-                call_diam_map[match.call_id].append(dcand)
-                call_diam_events[match.call_id].extend(dacc.events)
-                call_diam_ids[match.call_id].append(dacc.session_id)
+                call_diam_map[matched_call_db_id].append(dcand)
+                call_diam_events[matched_call_db_id].extend(dacc.events)
+                call_diam_ids[matched_call_db_id].append(dacc.session_id)
 
             db.add(
                 DiameterSession(
@@ -434,15 +482,16 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
         failed_calls = 0
         es_docs: list[dict[str, Any]] = []
 
-        for call_id, acc in call_accs.items():
+        for _key, acc in call_accs.items():
+            call_id = acc.call_id
             combined_events = sorted(
-                acc.events + call_diam_events.get(call_id, []),
+                acc.events + call_diam_events.get(acc.db_id, []),
                 key=lambda e: e.frame_number,
             )
             # Re-normalize relative timestamps if first event present
             init_method = acc.initial_method or "INVITE"
             procedure = classify_ims_procedure(acc.messages, acc.src_nfs)
-            diam_for_call = call_diam_map.get(call_id, [])
+            diam_for_call = call_diam_map.get(acc.db_id, [])
 
             state_res = detect_failure_point(combined_events, call_state=None or __import__("app.schemas.domain", fromlist=["CallState"]).CallState.INCOMPLETE, initial_method=init_method)
             if state_res.call_state.value != "SUCCESS":
@@ -495,7 +544,18 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
                     has_media_rtp=has_rtp,
                     compliance_score=comp_score,
                     ladder_ascii=ladder.ascii_diagram,
-                    extra_metadata={"mermaid": ladder.mermaid_diagram},
+                    extra_metadata={
+                        "mermaid": ladder.mermaid_diagram,
+                        "icid_value": acc.icid_value,
+                        "call_ids": sorted(acc.call_ids),
+                        "cseqs": acc.cseqs,
+                        "contact": acc.contact,
+                        "p_ani": acc.p_ani,
+                        "record_route": acc.record_route,
+                        "via": acc.via,
+                        "expires": acc.expires,
+                        "p_charging_vector": acc.p_charging_vector,
+                    },
                 )
             )
 
@@ -520,11 +580,12 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
                     "sip_call_db_id": str(acc.db_id),
                     "capture_id": str(capture_id),
                     "call_id": call_id,
+                    "icid_value": acc.icid_value,
                     "caller_msisdn": acc.caller_msisdn,
                     "callee_msisdn": acc.callee_msisdn,
                     "impu": acc.impu,
                     "impi": acc.impi,
-                    "diameter_session_ids": call_diam_ids.get(call_id, []),
+                    "diameter_session_ids": call_diam_ids.get(acc.db_id, []),
                     "procedure_type": procedure.value,
                     "call_state": state_res.call_state.value,
                     "failure_node": state_res.failure_node.value if state_res.failure_node else None,

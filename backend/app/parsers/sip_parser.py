@@ -14,11 +14,14 @@ _Q850_RE = re.compile(r"Q\.850\s*;\s*cause\s*=\s*(\d+)", re.IGNORECASE)
 _AUTH_USER_RE = re.compile(r'username\s*=\s*"([^"]+)"', re.IGNORECASE)
 _STATUS_PHRASE_RE = re.compile(r"^SIP/2\.0\s+\d{3}\s+(.+)$", re.IGNORECASE)
 _REQ_URI_RE = re.compile(r"^[A-Z]+\s+(\S+)\s+SIP/2\.0", re.IGNORECASE)
+_ICID_RE = re.compile(r'icid-value\s*=\s*"?([^";\s,]+)"?', re.IGNORECASE)
+_CONTACT_EXPIRES_RE = re.compile(r";\s*expires\s*=\s*(\d+)", re.IGNORECASE)
 
 
 @dataclass(slots=True)
 class ParsedSipMessage:
     call_id: str
+    icid_value: str | None
     method: str | None
     response_code: int | None
     reason_phrase: str | None
@@ -33,6 +36,10 @@ class ParsedSipMessage:
     impi: str | None
     pai_uri: str | None
     p_ani: str | None
+    p_charging_vector: str | None
+    expires: str | None
+    record_route: str | None
+    route: str | None
     q850_cause: int | None
     reason_header: str | None
     user_agent: str | None
@@ -72,13 +79,27 @@ def extract_msisdn(uri: str | None) -> str | None:
 
 def parse_sip_fields(fields: dict[str, str]) -> ParsedSipMessage | None:
     """Parse extracted TShark SIP fields into a structured SIP message object."""
-    call_id = fields.get("sip.Call-ID", "").strip()
+    call_id = fields.get("sip.Call-ID", "").split("|")[0].strip()
     if not call_id:
         return None
 
-    method = fields.get("sip.Method", "").strip().upper() or None
-    status_str = fields.get("sip.Status-Code", "").strip()
+    method = fields.get("sip.Method", "").split("|")[0].strip().upper() or None
+    status_str = fields.get("sip.Status-Code", "").split("|")[0].strip()
     response_code = int(status_str) if status_str.isdigit() else None
+
+    pcv = fields.get("sip.P-Charging-Vector", "").strip() or None
+    icid_value = fields.get("sip.icid_value", "").split("|")[0].strip() or None
+    if not icid_value and pcv:
+        im = _ICID_RE.search(pcv)
+        if im:
+            icid_value = im.group(1)
+
+    contact_val = fields.get("sip.Contact", "").strip() or None
+    expires_val = fields.get("sip.Expires", "").split("|")[0].strip() or None
+    if not expires_val and contact_val:
+        em = _CONTACT_EXPIRES_RE.search(contact_val)
+        if em:
+            expires_val = em.group(1)
 
     status_line = fields.get("sip.Status-Line", "").strip()
     request_line = fields.get("sip.Request-Line", "").strip()
@@ -141,6 +162,7 @@ def parse_sip_fields(fields: dict[str, str]) -> ParsedSipMessage | None:
 
     return ParsedSipMessage(
         call_id=call_id,
+        icid_value=icid_value,
         method=method or cseq_method,
         response_code=response_code,
         reason_phrase=reason_phrase,
@@ -155,6 +177,10 @@ def parse_sip_fields(fields: dict[str, str]) -> ParsedSipMessage | None:
         impi=impi,
         pai_uri=pai_uri,
         p_ani=fields.get("sip.P-Access-Network-Info", "").strip() or None,
+        p_charging_vector=pcv,
+        expires=expires_val,
+        record_route=fields.get("sip.Record-Route", "").strip() or None,
+        route=fields.get("sip.Route", "").strip() or None,
         q850_cause=q850_cause,
         reason_header=reason_hdr,
         user_agent=fields.get("sip.User-Agent", "").strip() or None,
@@ -162,7 +188,7 @@ def parse_sip_fields(fields: dict[str, str]) -> ParsedSipMessage | None:
         supported=fields.get("sip.Supported", "").strip() or None,
         rseq=fields.get("sip.RSeq", "").strip() or None,
         rack=fields.get("sip.RAck", "").strip() or None,
-        contact=fields.get("sip.Contact", "").strip() or None,
+        contact=contact_val,
         via=fields.get("sip.Via", "").strip() or None,
         content_type=fields.get("sip.Content-Type", "").strip() or None,
         sdp_proto=fields.get("sdp.media.proto", "").strip() or None,
