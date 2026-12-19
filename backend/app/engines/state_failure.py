@@ -58,12 +58,12 @@ def detect_call_state(events: list[EventSnapshot], initial_method: str) -> tuple
         if r.response_code is not None and r.response_code >= 200:
             final_resp = r
 
-    # Handle CANCEL explicitly
+    # Handle CANCEL explicitly (only if INVITE did not already fail with another 4xx/5xx/6xx)
     if "CANCEL" in methods:
-        # Check if 487 Request Terminated or 200 OK for CANCEL
         if final_resp and final_resp.response_code == 200 and initial_method == "INVITE":
             return CallState.SUCCESS, 200, _extract_reason(final_resp)
-        return CallState.CANCELLED, (final_resp.response_code if final_resp else 487), "Request Terminated (CANCEL)"
+        if final_resp is None or final_resp.response_code == 487 or final_resp.response_code < 400:
+            return CallState.CANCELLED, (final_resp.response_code if final_resp else 487), "Request Terminated (CANCEL)"
 
     if final_resp is None:
         # No final >= 200 response seen

@@ -672,10 +672,11 @@
       <section id="tab-analysis" class="hidden space-y-4">
         <!-- Call Attempt / Failure & Interface Summary -->
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-label">Total Call Attempts</div><div id="sum-attempts" class="kpi-val">0</div><div id="sum-file" class="kpi-sub">No trace</div></div>
-          <div class="kpi ok"><div class="kpi-label">Successful Calls</div><div id="sum-success" class="kpi-val">0</div><div id="sum-rate" class="kpi-sub">0% success</div></div>
-          <div class="kpi err"><div class="kpi-label">Failed Calls</div><div id="sum-failed" class="kpi-val">0</div><div id="sum-failrate" class="kpi-sub">0% failure</div></div>
-          <div class="kpi diam"><div class="kpi-label">Diameter Sessions</div><div id="sum-diam" class="kpi-val">0</div><div class="kpi-sub">Cx / Dx / Rx / Gx / Sh</div></div>
+          <div class="kpi"><div class="kpi-label">Total Call Attempts (INVITE)</div><div id="sum-attempts" class="kpi-val">0</div><div id="sum-file" class="kpi-sub">No trace</div></div>
+          <div class="kpi ok"><div class="kpi-label">Successful Calls (2xx)</div><div id="sum-success" class="kpi-val">0</div><div id="sum-rate" class="kpi-sub">0% success</div></div>
+          <div class="kpi err"><div class="kpi-label">Failed / Unsuccessful Calls</div><div id="sum-failed" class="kpi-val">0</div><div id="sum-failrate" class="kpi-sub">0% failure</div></div>
+          <div class="kpi err"><div class="kpi-label">Negative SIP Codes</div><div id="sum-negcodes" class="kpi-val">0</div><div id="sum-negdetail" class="kpi-sub">4xx: 0 · 5xx: 0 · 6xx: 0</div></div>
+          <div class="kpi diam"><div class="kpi-label">Diameter Sessions</div><div id="sum-diam" class="kpi-val">0</div><div id="sum-other-sip" class="kpi-sub">Other SIP dialogs: 0</div></div>
         </div>
 
         <!-- Interface & Protocol Packet Counters -->
@@ -692,52 +693,76 @@
           <span class="iface-pill"><span class="badge b-proto">HTTP2</span> 0</span>
         </div>
 
+        <!-- From Number -> To Number Call Attempt Rollup Summary -->
         <div class="card">
           <div class="card-header">
-            <div class="card-title">IMS Call Attempts Summary (Unique by <code>sip.icid_value</code> / <code>Call-ID</code>, SIP URI &amp; tel: URI)</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <label style="font-size:11px;display:inline-flex;align-items:center;gap:4px;color:var(--text-muted);font-weight:600;">
-                <input type="checkbox" id="toggle-options-keepalive" onchange="runFullAnalysis(STATE.filename)" />
-                Include OPTIONS Keepalives
-              </label>
-              <input id="call-search-q" class="input" placeholder="Search ICID, Call-ID, SIP URI, tel: URI, PANI, Contact..." oninput="renderCallsSummary()" style="width:290px;" />
-              <select id="call-state-filter" class="select" onchange="renderCallsSummary()">
-                <option value="">All States</option>
-                <option value="SUCCESS">SUCCESS</option>
-                <option value="FAILED">FAILED</option>
-                <option value="INCOMPLETE">INCOMPLETE</option>
-                <option value="CANCELLED">CANCELLED</option>
-                <option value="BUSY">BUSY</option>
-                <option value="USER_NOT_FOUND">USER_NOT_FOUND</option>
-                <option value="TIMEOUT">TIMEOUT</option>
-                <option value="DECLINED">DECLINED</option>
-              </select>
-            </div>
+            <div class="card-title">Call Summary by From Number → To Number (Attempts, Success, Failed &amp; Why Failed)</div>
           </div>
-          <div class="table-wrap" style="max-height:280px;">
+          <div class="table-wrap" style="max-height:210px;">
             <table>
               <thead>
                 <tr>
-                  <th>Unique Call (<code>sip.icid_value</code> / Call-ID)</th>
-                  <th>Legs</th>
+                  <th>From Number</th>
+                  <th>To Number</th>
+                  <th>Attempted Calls</th>
+                  <th>Success</th>
+                  <th>Failed</th>
+                  <th>Negative Responses (4xx / 5xx / 6xx)</th>
+                  <th>Failure Node(s)</th>
+                  <th>Why Call Failed (Root Cause)</th>
+                </tr>
+              </thead>
+              <tbody id="number-pair-summary-body">
+                <tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:16px;">Import a PCAP or capture packets to see From → To number call summary.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">Unique Call Trace Summary (Grouped by Unique <code>Call-ID</code>)</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="call-scope-filter" class="select" onchange="renderCallsSummary()">
+                <option value="calls_only">Voice / Session Calls Only (INVITE)</option>
+                <option value="all_dialogs">All SIP Dialogs (incl. REGISTER / OPTIONS / MESSAGE)</option>
+              </select>
+              <input id="call-search-q" class="input" placeholder="Search Call-ID, From/To Number, SIP/tel URI, 4xx/5xx, ICID..." oninput="renderCallsSummary()" style="width:270px;" />
+              <select id="call-state-filter" class="select" onchange="renderCallsSummary()">
+                <option value="">All Outcomes</option>
+                <option value="FAILED_ANY">All Failed / Non-Success</option>
+                <option value="SUCCESS">SUCCESS</option>
+                <option value="FAILED">FAILED (4xx/5xx)</option>
+                <option value="INCOMPLETE">INCOMPLETE</option>
+                <option value="CANCELLED">CANCELLED</option>
+                <option value="BUSY">BUSY (486/600)</option>
+                <option value="USER_NOT_FOUND">USER_NOT_FOUND (404)</option>
+                <option value="TIMEOUT">TIMEOUT (408/504)</option>
+                <option value="DECLINED">DECLINED (603)</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap" style="max-height:300px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Call-ID (Unique)</th>
                   <th>Procedure</th>
-                  <th>From SIP URI</th>
-                  <th>To SIP URI</th>
-                  <th>From tel: URI</th>
-                  <th>To tel: URI</th>
-                  <th>Contact</th>
-                  <th>PANI</th>
-                  <th>Expires</th>
-                  <th>CSeqs</th>
-                  <th>State</th>
-                  <th>Code</th>
+                  <th>From Number</th>
+                  <th>To Number</th>
+                  <th>From SIP / tel URI</th>
+                  <th>To SIP / tel URI</th>
+                  <th>Outcome</th>
+                  <th>Negative Response (4xx/5xx)</th>
+                  <th>Why Failed / Root Cause</th>
                   <th>Failure Node</th>
-                  <th>Diam</th>
-                  <th>3GPP</th>
+                  <th>ICID (P-Charging-Vector)</th>
+                  <th>Contact / PANI / Expires</th>
+                  <th>CSeqs</th>
                 </tr>
               </thead>
               <tbody id="calls-summary-body">
-                <tr><td colspan="16" style="text-align:center;color:var(--text-muted);padding:20px;">Import a PCAP or capture packets to analyze IMS calls.</td></tr>
+                <tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:20px;">Import a PCAP or capture packets to analyze IMS calls.</td></tr>
               </tbody>
             </table>
           </div>
@@ -767,7 +792,7 @@
             <div id="sub-sip" class="space-y-4">
               <div id="call-kpi-strip" class="kpi-grid" style="margin-bottom:10px;"></div>
               <div style="font-size:12px;font-weight:700;color:var(--att-navy);margin-bottom:6px;">
-                Call-Level Consolidated Important SIP Headers (All B2BUA Legs Unified by <code>sip.icid_value</code>)
+                Call-Level Consolidated Important SIP Headers (Unique by <code>Call-ID</code>)
               </div>
               <div id="sip-call-summary-headers" class="hdr-grid" style="margin-bottom:14px;"></div>
 
@@ -1576,17 +1601,20 @@ function decodeDiameterPacket(base, payload) {
   };
 }
 
-// ==================== 7. SESSION BUILDER, CORRELATION, URI PARSING & RCA ====================
+// ==================== 7. SESSION BUILDER (UNIQUE BY CALL-ID), CORRELATION, URI PARSING & RCA ====================
 function parseUris(val) {
   const sipMatch = (val || "").match(/(sips?:[^>;\s]+)/i);
   const telMatch = (val || "").match(/(tel:[^>;\s]+)/i);
   let sipUri = sipMatch ? sipMatch[1] : "";
   let telUri = telMatch ? telMatch[1] : "";
   if (!telUri && sipUri) {
-    const msisdn = sipUri.match(/sips?:(\+?[0-9]{5,18})@/i);
+    const msisdn = sipUri.match(/sips?:(\+?[0-9]{5,18})(?:@|;|$)/i);
     if (msisdn) telUri = `tel:${msisdn[1]}`;
   }
-  return { sipUri, telUri };
+  const numSource = telUri || sipUri || val || "";
+  const numMatch = numSource.match(/(?:tel:|sips?:)(\+?[0-9]{3,18})/i);
+  const cleanNum = numMatch ? numMatch[1] : "";
+  return { sipUri, telUri, cleanNum };
 }
 
 function recomputeAnalysisIncremental() {
@@ -1599,37 +1627,29 @@ function runFullAnalysis(filename) {
   const t0 = pkts[0]?.tsSec || 0;
   pkts.forEach(p => { p.relMs = Math.max(0, (p.tsSec - t0) * 1000); });
 
-  const includeOptions = Boolean(document.getElementById("toggle-options-keepalive")?.checked);
-
-  // Pass 1: Link Call-ID <-> sip.icid_value transitively (handles B2BUA multi-leg calls + Gm leg without PCV)
-  const callIdToIcid = new Map();
-  for (const p of pkts) {
-    if (p.protocol === "SIP" && p.callId && p.icidValue) {
-      callIdToIcid.set(p.callId, p.icidValue);
-    }
-  }
-
   const callMap = new Map();
   const diamMap = new Map();
 
   for (const p of pkts) {
     if (p.protocol === "SIP") {
-      if (!includeOptions && p.method === "OPTIONS" && !callIdToIcid.has(p.callId)) {
-        continue;
-      }
-      const resolvedIcid = p.icidValue || callIdToIcid.get(p.callId) || "";
-      const uniqueKey = resolvedIcid ? `ICID:${resolvedIcid}` : `CID:${p.callId}`;
+      // Unique key is strictly SIP Call-ID
+      const uniqueKey = p.callId;
 
       if (!callMap.has(uniqueKey)) {
         const fromParsed = parseUris(p.headersMap["from"] || p.headersMap["f"]);
         const paiParsed = parseUris(p.headersMap["p-asserted-identity"]);
-        const toParsed = parseUris(p.headersMap["to"] || p.headersMap["t"] || p.startLine);
+        const reqUriParsed = parseUris(p.isRequest ? p.startLine : "");
+        const toParsed = parseUris(p.headersMap["to"] || p.headersMap["t"]);
+        const pCalledParsed = parseUris(p.headersMap["p-called-party-id"]);
         const authUser = ((p.headersMap["authorization"] || "").match(/username="([^"]+)"/i) || [])[1] || "";
+
+        const fromNum = paiParsed.cleanNum || fromParsed.cleanNum || (paiParsed.sipUri || fromParsed.sipUri || "-");
+        const toNum = reqUriParsed.cleanNum || toParsed.cleanNum || pCalledParsed.cleanNum || (reqUriParsed.sipUri || toParsed.sipUri || "-");
 
         callMap.set(uniqueKey, {
           id: uniqueKey,
-          uniqueLabel: resolvedIcid || p.callId,
-          icidValue: resolvedIcid,
+          uniqueLabel: p.callId,
+          icidValue: p.icidValue || "",
           callId: p.callId,
           callIds: new Set([p.callId]),
           cseqs: new Set(),
@@ -1645,11 +1665,13 @@ function runFullAnalysis(filename) {
           sdpSnippets: new Set(),
           sipEvents: [],
           nodeIps: new Set(),
-          initialMethod: p.method,
+          initialMethod: p.method || (p.cseq ? p.cseq.split(/\s+/).pop()?.toUpperCase() : ""),
+          fromNumber: fromNum,
+          toNumber: toNum,
           fromSipUri: paiParsed.sipUri || fromParsed.sipUri || "-",
-          toSipUri: toParsed.sipUri || "-",
+          toSipUri: toParsed.sipUri || reqUriParsed.sipUri || "-",
           fromTelUri: paiParsed.telUri || fromParsed.telUri || "-",
-          toTelUri: toParsed.telUri || "-",
+          toTelUri: toParsed.telUri || reqUriParsed.telUri || "-",
           impu: paiParsed.sipUri || fromParsed.sipUri || "",
           impi: authUser,
           sourceIp: p.srcIp
@@ -1658,8 +1680,9 @@ function runFullAnalysis(filename) {
 
       const c = callMap.get(uniqueKey);
       c.sipEvents.push(p);
-      c.callIds.add(p.callId);
       c.nodeIps.add(p.srcIp); c.nodeIps.add(p.dstIp);
+      if (!c.initialMethod && p.method) c.initialMethod = p.method;
+      if (p.icidValue && !c.icidValue) c.icidValue = p.icidValue;
       if (p.cseq) c.cseqs.add(p.cseq);
       if (p.contact) c.contacts.add(p.contact);
       if (p.pani) c.panis.add(p.pani);
@@ -1673,10 +1696,17 @@ function runFullAnalysis(filename) {
       if (p.sdpBody) {
         p.sdpBody.split(/\r?\n/).filter(l => /^(c=|m=|a=rtpmap|a=send|a=recv|a=inactive)/.test(l.trim())).forEach(l => c.sdpSnippets.add(l.trim()));
       }
-      // Enrich URIs if later leg carries P-Asserted-Identity or tel: URI
+      // Enrich From/To URIs & Numbers if later packet carries P-Asserted-Identity or INVITE Request-URI
       const paiL = parseUris(p.headersMap["p-asserted-identity"]);
       if (paiL.sipUri && c.fromSipUri === "-") c.fromSipUri = paiL.sipUri;
       if (paiL.telUri && c.fromTelUri === "-") c.fromTelUri = paiL.telUri;
+      if (paiL.cleanNum && (!c.fromNumber || c.fromNumber === "-")) c.fromNumber = paiL.cleanNum;
+      if (p.isRequest && p.method === "INVITE") {
+        const invUri = parseUris(p.startLine);
+        if (invUri.cleanNum) c.toNumber = invUri.cleanNum;
+        if (invUri.telUri && c.toTelUri === "-") c.toTelUri = invUri.telUri;
+        if (invUri.sipUri && c.toSipUri === "-") c.toSipUri = invUri.sipUri;
+      }
       if (!c.impi) {
         const au = ((p.headersMap["authorization"] || "").match(/username="([^"]+)"/i) || [])[1] || "";
         if (au) c.impi = au;
@@ -1719,7 +1749,8 @@ function runFullAnalysis(filename) {
   });
 
   if (STATE.calls.length && !STATE.calls.find(c => c.id === STATE.selectedCallId)) {
-    STATE.selectedCallId = STATE.calls[0].id;
+    const firstInvite = STATE.calls.find(c => c.initialMethod === "INVITE");
+    STATE.selectedCallId = (firstInvite || STATE.calls[0]).id;
   }
 
   renderPacketList();
@@ -1744,28 +1775,62 @@ function diagnoseCall(call, combined, diam) {
   else if (allTxt.includes("3gpp-e-utran") || allTxt.includes("3gpp-nr")) procedure = "VoLTE";
 
   const resps = sipEvs.filter(e => !e.isRequest && e.responseCode !== null);
-  const finalResp = [...resps].reverse().find(r => r.responseCode >= 200);
+  const initResps = resps.filter(r => {
+    const cm = (r.cseq || "").split(/\s+/).pop()?.toUpperCase() || "";
+    return cm === initM || (!cm && resps.length > 0);
+  });
+  const targetResps = initResps.length ? initResps : resps;
+
+  // Detect if a 401/407 auth challenge was legitimately retried and succeeded with 2xx
+  const hasInit2xx = targetResps.some(r => r.responseCode >= 200 && r.responseCode < 300);
+  const hasFollowupAuthReq = sipEvs.filter(e => e.isRequest && e.method === initM).length > 1;
+
+  // Collect ALL negative SIP responses (4xx, 5xx, 6xx) across the dialog
+  const negativeResponses = resps.filter(r => {
+    if (r.responseCode < 400) return false;
+    if ((r.responseCode === 401 || r.responseCode === 407) && hasFollowupAuthReq && hasInit2xx) return false;
+    return true;
+  });
+
+  const initNegResp = targetResps.find(r => {
+    if (r.responseCode < 400) return false;
+    if ((r.responseCode === 401 || r.responseCode === 407) && hasFollowupAuthReq && hasInit2xx) return false;
+    return true;
+  });
+  const init2xxResp = [...targetResps].reverse().find(r => r.responseCode >= 200 && r.responseCode < 300);
+  const finalResp = initNegResp || init2xxResp || [...targetResps].reverse().find(r => r.responseCode >= 200);
+
   let state = "INCOMPLETE";
-  if (sipEvs.some(e => e.isRequest && e.method === "CANCEL")) state = "CANCELLED";
-  else if (!finalResp) state = sipEvs.every(e => e.isRequest) && sipEvs.length > 1 ? "TIMEOUT" : "INCOMPLETE";
-  else if (finalResp.responseCode >= 200 && finalResp.responseCode < 300) state = "SUCCESS";
-  else if (finalResp.responseCode === 486 || finalResp.responseCode === 600) state = "BUSY";
-  else if (finalResp.responseCode === 404 || finalResp.responseCode === 604) state = "USER_NOT_FOUND";
-  else if (finalResp.responseCode === 408 || finalResp.responseCode === 504) state = "TIMEOUT";
-  else if (finalResp.responseCode === 603 || finalResp.responseCode === 606) state = "DECLINED";
-  else if (finalResp.responseCode === 487) state = "CANCELLED";
-  else state = "FAILED";
+  if (init2xxResp && !initNegResp) {
+    state = "SUCCESS";
+  } else if (initNegResp) {
+    const c = initNegResp.responseCode;
+    if (c === 486 || c === 600) state = "BUSY";
+    else if (c === 404 || c === 410 || c === 604) state = "USER_NOT_FOUND";
+    else if (c === 408 || c === 504) state = "TIMEOUT";
+    else if (c === 603 || c === 606) state = "DECLINED";
+    else if (c === 487) state = "CANCELLED";
+    else state = "FAILED";
+  } else if (sipEvs.some(e => e.isRequest && e.method === "CANCEL")) {
+    state = "CANCELLED";
+  } else if (!finalResp) {
+    state = sipEvs.every(e => e.isRequest) && sipEvs.length > 1 ? "TIMEOUT" : "INCOMPLETE";
+  }
 
   let failureNode = null, failureNodeName = null, failurePacket = null;
   if (state !== "SUCCESS") {
     for (const ev of combined) {
       if (ev.protocol === "SIP" && !ev.isRequest && ev.responseCode >= 400) {
-        if ((ev.responseCode === 401 || ev.responseCode === 407) && initM === "REGISTER" && sipEvs.some(l => l.frame > ev.frame && l.method === "REGISTER")) continue;
+        if ((ev.responseCode === 401 || ev.responseCode === 407) && hasFollowupAuthReq && hasInit2xx) continue;
         failureNode = ev.srcNf; failureNodeName = ev.srcName; failurePacket = ev.frame; break;
       }
       if (ev.protocol === "Diameter" && ev.isError) {
         failureNode = ev.srcNf; failureNodeName = ev.srcName; failurePacket = ev.frame; break;
       }
+    }
+    if (!failureNode && sipEvs.length) {
+      const lastReq = [...sipEvs].reverse().find(e => e.isRequest);
+      if (lastReq) { failureNode = lastReq.dstNf; failureNodeName = lastReq.dstName; failurePacket = lastReq.frame; }
     }
   }
 
@@ -1788,13 +1853,13 @@ function diagnoseCall(call, combined, diam) {
   const code = finalResp?.responseCode;
   const kbItem = LOCAL_3GPP_DB.find(k => k.code.startsWith(`${code} `));
   const causes = [...diam.filter(d=>d.isError).map(d=>`Diameter ${d.iface} ${d.cmdAbbr}: ${d.resName}`), ...(kbItem ? [kbItem.meaning, kbItem.context] : [])];
+  if (call.reasons?.size) causes.unshift(`SIP Reason: ${Array.from(call.reasons).join(" | ")}`);
   const checks = kbItem ? [kbItem.action] : [`Inspect logs on ${failureNodeName || "core node"} at frame #${failurePacket || "-"}`];
 
   // Advanced Timing & Retransmission Diagnostics
   const firstReq = sipEvs.find(e => e.isRequest);
   const firstRing = sipEvs.find(e => !e.isRequest && (e.responseCode === 180 || e.responseCode === 183));
   const first200 = sipEvs.find(e => !e.isRequest && e.responseCode === 200 && (e.cseq || "").toUpperCase().includes(initM));
-  const firstBye = sipEvs.find(e => e.isRequest && e.method === "BYE");
   const pddMs = (firstReq && firstRing) ? ((firstRing.tsSec - firstReq.tsSec) * 1000).toFixed(1) : null;
   const setupMs = (firstReq && first200) ? ((first200.tsSec - firstReq.tsSec) * 1000).toFixed(1) : null;
   const durationMs = sipEvs.length >= 2 ? ((sipEvs[sipEvs.length - 1].tsSec - sipEvs[0].tsSec) * 1000).toFixed(1) : "0.0";
@@ -1809,8 +1874,30 @@ function diagnoseCall(call, combined, diam) {
     }
   }
 
+  let whySummary = "Call completed normally (200 OK)";
+  if (state !== "SUCCESS") {
+    if (negativeResponses.length) {
+      const nr = negativeResponses[0];
+      whySummary = `${nr.responseCode} ${nr.reasonPhrase} from ${nr.srcName} (#${nr.frame})` +
+        (kbItem ? ` — ${kbItem.meaning}` : "") +
+        (call.reasons?.size ? ` [${Array.from(call.reasons)[0]}]` : "");
+    } else if (diam.some(d => d.isError)) {
+      const de = diam.find(d => d.isError);
+      whySummary = `Diameter ${de.iface} ${de.cmdAbbr} failed: ${de.expCode || de.resultCode} ${de.resName}`;
+    } else if (state === "CANCELLED") {
+      whySummary = "Caller cancelled call (CANCEL) before 200 OK answer";
+    } else if (state === "TIMEOUT") {
+      whySummary = `No response from ${failureNodeName || "downstream node"} (${retransFrames.length} retransmission(s))`;
+    } else {
+      whySummary = `Incomplete trace: stopped at ${resps.length ? "SIP " + resps[resps.length-1].responseCode : initM} without final 2xx/4xx/5xx`;
+    }
+  } else if (negativeResponses.length) {
+    whySummary = `Call succeeded, but had mid-dialog error: ${negativeResponses.map(n => `${n.responseCode} ${n.reasonPhrase} (#${n.frame})`).join(", ")}`;
+  }
+
   return {
     procedure, state, finalCode: code || null, finalReason: finalResp?.reasonPhrase || state,
+    negativeResponses, whySummary,
     failureNode, failureNodeName, failurePacket, violations, complianceScore: score,
     metrics: { pddMs, setupMs, durationMs, retransFrames },
     rca: { reason: finalResp ? `${code} ${finalResp.reasonPhrase}` : state, causes, checks, evidence: [failurePacket, ...retransFrames].filter(Boolean) }
@@ -1859,9 +1946,25 @@ function inspectPacket(frameNum) {
 }
 
 function renderCallsSummary() {
-  const total = STATE.calls.length;
-  const ok = STATE.calls.filter(c => c.state === "SUCCESS").length;
+  const inviteCalls = STATE.calls.filter(c => c.initialMethod === "INVITE");
+  const otherDialogs = STATE.calls.length - inviteCalls.length;
+  const scope = document.getElementById("call-scope-filter")?.value || "calls_only";
+  const scopedBase = scope === "calls_only" ? inviteCalls : STATE.calls;
+
+  // Accurate Call Attempt KPIs based on INVITE calls (or scoped dialogs if no INVITEs)
+  const kpiSet = inviteCalls.length ? inviteCalls : STATE.calls;
+  const total = kpiSet.length;
+  const ok = kpiSet.filter(c => c.state === "SUCCESS").length;
   const fail = total - ok;
+
+  let c4xx = 0, c5xx = 0, c6xx = 0;
+  for (const c of scopedBase) {
+    for (const nr of (c.negativeResponses || [])) {
+      if (nr.responseCode >= 400 && nr.responseCode < 500) c4xx++;
+      else if (nr.responseCode >= 500 && nr.responseCode < 600) c5xx++;
+      else if (nr.responseCode >= 600) c6xx++;
+    }
+  }
 
   document.getElementById("sum-attempts").textContent = total;
   document.getElementById("sum-file").textContent = STATE.filename || "No trace";
@@ -1869,14 +1972,51 @@ function renderCallsSummary() {
   document.getElementById("sum-rate").textContent = total ? `${Math.round((ok/total)*100)}% success` : "0% success";
   document.getElementById("sum-failed").textContent = fail;
   document.getElementById("sum-failrate").textContent = total ? `${Math.round((fail/total)*100)}% failure` : "0% failure";
+  document.getElementById("sum-negcodes").textContent = c4xx + c5xx + c6xx;
+  document.getElementById("sum-negdetail").textContent = `4xx: ${c4xx} · 5xx: ${c5xx} · 6xx: ${c6xx}`;
   document.getElementById("sum-diam").textContent = STATE.diamTxs.length;
+  document.getElementById("sum-other-sip").textContent = `Other SIP dialogs (REG/OPT/etc.): ${otherDialogs}`;
+
+  // From Number -> To Number Rollup Table
+  const pairMap = new Map();
+  for (const c of scopedBase) {
+    const pk = `${c.fromNumber} -> ${c.toNumber}`;
+    if (!pairMap.has(pk)) {
+      pairMap.set(pk, { from: c.fromNumber, to: c.toNumber, attempts: 0, ok: 0, fail: 0, negCodes: new Set(), nodes: new Set(), whys: new Set() });
+    }
+    const row = pairMap.get(pk);
+    row.attempts++;
+    if (c.state === "SUCCESS") row.ok++;
+    else {
+      row.fail++;
+      if (c.failureNodeName) row.nodes.add(c.failureNodeName);
+      row.whys.add(c.whySummary);
+    }
+    for (const nr of (c.negativeResponses || [])) {
+      row.negCodes.add(`${nr.responseCode} ${nr.reasonPhrase}`);
+    }
+  }
+  document.getElementById("number-pair-summary-body").innerHTML = Array.from(pairMap.values()).map(r => `
+    <tr class="${r.fail > 0 ? "row-err" : ""}">
+      <td class="mono" style="font-weight:700;">${esc(r.from)}</td>
+      <td class="mono" style="font-weight:700;">${esc(r.to)}</td>
+      <td style="font-weight:700;">${r.attempts}</td>
+      <td><span class="badge b-ok">${r.ok}</span></td>
+      <td><span class="badge ${r.fail>0?"b-err":"b-proto"}">${r.fail}</span></td>
+      <td class="mono" style="color:var(--err-fg);font-weight:700;">${esc(Array.from(r.negCodes).join(", ") || "-")}</td>
+      <td style="font-weight:700;">${esc(Array.from(r.nodes).join(", ") || "-")}</td>
+      <td>${esc(Array.from(r.whys).join(" | ") || "All calls succeeded")}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:16px;">No calls in selected scope. Switch to "All SIP Dialogs" if trace only has REGISTER/OPTIONS.</td></tr>`;
 
   const q = (document.getElementById("call-search-q").value || "").toLowerCase();
   const st = document.getElementById("call-state-filter").value;
-  const filtered = STATE.calls.filter(c => {
-    if (st && c.state !== st) return false;
+  const filtered = scopedBase.filter(c => {
+    if (st === "FAILED_ANY" && c.state === "SUCCESS") return false;
+    else if (st && st !== "FAILED_ANY" && c.state !== st) return false;
     if (q) {
-      const hay = `${c.uniqueLabel} ${Array.from(c.callIds).join(" ")} ${c.fromSipUri} ${c.toSipUri} ${c.fromTelUri} ${c.toTelUri} ${Array.from(c.contacts).join(" ")} ${Array.from(c.panis).join(" ")} ${c.corrDiam.map(d=>d.sessionId).join(" ")}`.toLowerCase();
+      const negTxt = (c.negativeResponses || []).map(n => `${n.responseCode} ${n.reasonPhrase}`).join(" ");
+      const hay = `${c.callId} ${c.icidValue} ${c.fromNumber} ${c.toNumber} ${c.fromSipUri} ${c.toSipUri} ${c.fromTelUri} ${c.toTelUri} ${negTxt} ${c.whySummary} ${Array.from(c.contacts).join(" ")} ${Array.from(c.panis).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1886,27 +2026,26 @@ function renderCallsSummary() {
     const firstContact = Array.from(c.contacts)[0] || "-";
     const firstPani = Array.from(c.panis)[0] || "-";
     const firstExp = Array.from(c.expiresVals)[0] || "-";
+    const hdrSummary = [firstContact !== "-" ? `C:${firstContact}` : "", firstPani !== "-" ? `PANI:${firstPani}` : "", firstExp !== "-" ? `Exp:${firstExp}` : ""].filter(Boolean).join(" | ") || "-";
     const cseqList = Array.from(c.cseqs).join(", ") || "-";
+    const negList = (c.negativeResponses || []).map(n => `${n.responseCode} ${n.reasonPhrase} (#${n.frame})`).join(", ") || "-";
     return `
     <tr onclick="selectCallForInspection('${escAttr(c.id)}')" class="${c.id === STATE.selectedCallId ? "selected" : ""} ${c.state !== "SUCCESS" ? "row-err" : ""}">
-      <td class="mono" style="color:var(--att-blue);font-weight:700;">${esc(c.uniqueLabel)}</td>
-      <td><span class="badge b-sip">${c.callIds.size} leg(s)</span></td>
+      <td class="mono" style="color:var(--att-blue);font-weight:700;">${esc(c.callId)}</td>
       <td>${esc(c.procedure)}</td>
-      <td class="mono">${esc(c.fromSipUri)}</td>
-      <td class="mono">${esc(c.toSipUri)}</td>
-      <td class="mono">${esc(c.fromTelUri)}</td>
-      <td class="mono">${esc(c.toTelUri)}</td>
-      <td class="mono" style="max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(firstContact)}">${esc(firstContact)}</td>
-      <td class="mono" style="max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(firstPani)}">${esc(firstPani)}</td>
-      <td class="mono">${esc(firstExp)}</td>
-      <td class="mono" style="max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(cseqList)}">${esc(cseqList)}</td>
+      <td class="mono" style="font-weight:700;">${esc(c.fromNumber)}</td>
+      <td class="mono" style="font-weight:700;">${esc(c.toNumber)}</td>
+      <td class="mono">${esc(c.fromSipUri)} / ${esc(c.fromTelUri)}</td>
+      <td class="mono">${esc(c.toSipUri)} / ${esc(c.toTelUri)}</td>
       <td><span class="badge ${c.state==='SUCCESS'?'b-ok':c.state==='FAILED'?'b-err':'b-warn'}">${c.state}</span></td>
-      <td class="mono">${c.finalCode || "-"}</td>
+      <td class="mono" style="color:var(--err-fg);font-weight:700;">${esc(negList)}</td>
+      <td style="min-width:220px;">${esc(c.whySummary)}</td>
       <td style="font-weight:700;color:var(--err-fg);">${esc(c.failureNodeName || "-")}</td>
-      <td><span class="badge b-diam">${c.corrDiam.length}</span></td>
-      <td style="font-weight:700;">${c.complianceScore}%</td>
+      <td class="mono">${esc(c.icidValue || "-")}</td>
+      <td class="mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(hdrSummary)}">${esc(hdrSummary)}</td>
+      <td class="mono" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(cseqList)}">${esc(cseqList)}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="16" style="text-align:center;color:var(--text-muted);padding:20px;">No SIP calls found.</td></tr>`;
+  }).join("") || `<tr><td colspan="13" style="text-align:center;color:var(--text-muted);padding:20px;">No matching SIP calls found.</td></tr>`;
 }
 
 function selectCallForInspection(callId) {
@@ -1916,7 +2055,7 @@ function selectCallForInspection(callId) {
   if (!call) return;
 
   document.getElementById("call-deep-inspector").classList.remove("hidden");
-  document.getElementById("insp-callid").textContent = call.icidValue ? `ICID: ${call.icidValue}` : call.callId;
+  document.getElementById("insp-callid").textContent = call.callId;
   document.getElementById("insp-state-badge").innerHTML = `<span class="badge ${call.state==='SUCCESS'?'b-ok':'b-err'}">${call.state} (${call.finalCode || "-"})</span>`;
 
   // Populate Call Timing & Retransmission KPI Strip
@@ -1961,12 +2100,23 @@ function selectCallForInspection(callId) {
     : `<option value="">No Diameter packets correlated for this call</option>`;
   renderSelectedDiamHeaders();
 
-  // Populate RCA & 3GPP Compliance
+  // Populate RCA & 3GPP Compliance (including all negative 4xx/5xx/6xx responses)
+  const negHtml = (call.negativeResponses || []).length
+    ? `<div style="margin-top:8px;"><strong>Negative SIP Responses (4xx / 5xx / 6xx):</strong>` +
+      call.negativeResponses.map(n =>
+        `<div class="mono" style="margin-top:4px;padding:6px 8px;background:#fff;border:1px solid #f5b5b9;border-radius:4px;color:var(--err-fg);">` +
+        `Frame #${n.frame}: <b>${n.responseCode} ${esc(n.reasonPhrase)}</b> (${esc(n.cseq)}) — ${esc(n.srcName)} (${n.srcIp}) → ${esc(n.dstName)} (${n.dstIp})` +
+        `</div>`
+      ).join("") + `</div>`
+    : "";
+
   document.getElementById("sub-rca").innerHTML = `
     <div style="background:${call.state==='SUCCESS'?'#eefaf3':'#fff3f4'};border:1px solid ${call.state==='SUCCESS'?'#9ae6b4':'#f5b5b9'};border-radius:6px;padding:12px;">
-      <div style="font-weight:800;color:var(--att-navy);">Root Cause: ${esc(call.rca.reason)} | Failure Node: ${esc(call.failureNodeName || "NONE")}</div>
+      <div style="font-weight:800;color:var(--att-navy);">Call Outcome: ${esc(call.state)} — ${esc(call.whySummary)}</div>
+      <div style="margin-top:4px;"><strong>From → To:</strong> ${esc(call.fromNumber)} (${esc(call.fromSipUri)}) → ${esc(call.toNumber)} (${esc(call.toSipUri)}) | <strong>Failure Node:</strong> ${esc(call.failureNodeName || "NONE")}</div>
       <div style="margin-top:6px;"><strong>Likely Causes:</strong> ${call.rca.causes.map(esc).join("; ") || "None"}</div>
       <div style="margin-top:6px;"><strong>Recommended Checks:</strong> ${call.rca.checks.map(esc).join("; ")}</div>
+      ${negHtml}
     </div>
     <div style="margin-top:10px;">
       <strong>3GPP Compliance Findings (Score ${call.complianceScore}%):</strong>
@@ -2167,9 +2317,10 @@ function askTroubleshooter(question) {
         ? `Correlated Diameter for ${call.uniqueLabel}:\n` + call.corrDiam.map(d => `• ${d.iface} ${d.cmdAbbr} (${d.sessionId}): ${d.expCode || d.resultCode || "OK"} ${d.resName}`).join("\n")
         : `No Diameter Cx/Rx transactions were correlated with ${call.uniqueLabel}.`);
     } else {
+      const negLines = (call.negativeResponses || []).map(n => `• Frame #${n.frame}: ${n.responseCode} ${n.reasonPhrase} (${n.cseq}) from ${n.srcName}`).join("\n");
       parts.push(call.state === "SUCCESS"
-        ? `Call ${call.uniqueLabel} succeeded (${call.finalCode} OK, ${call.procedure}, PDD: ${call.metrics?.pddMs || "N/A"} ms, Setup: ${call.metrics?.setupMs || "N/A"} ms).`
-        : `Call failed at ${call.failureNodeName || "UNKNOWN"}.\nUnique Call (ICID/Call-ID): ${call.uniqueLabel}\nReason: ${call.rca.reason}\nEvidence: Packet(s) #${call.rca.evidence.join(", #")}\nFrom SIP: ${call.fromSipUri} -> To SIP: ${call.toSipUri}\nRecommended checks:\n• ${call.rca.checks.join("\n• ")}`);
+        ? `Call ${call.callId} SUCCEEDED (${call.finalCode} OK, ${call.procedure}).\nFrom: ${call.fromNumber} (${call.fromSipUri}) -> To: ${call.toNumber} (${call.toSipUri})\nPDD: ${call.metrics?.pddMs || "N/A"} ms | Setup: ${call.metrics?.setupMs || "N/A"} ms`
+        : `Call FAILED at ${call.failureNodeName || "UNKNOWN"}.\nCall-ID: ${call.callId}\nFrom: ${call.fromNumber} (${call.fromSipUri}) -> To: ${call.toNumber} (${call.toSipUri})\nWhy Failed: ${call.whySummary}\n${negLines ? "Negative Responses (4xx/5xx/6xx):\n" + negLines + "\n" : ""}Evidence: Packet(s) #${call.rca.evidence.join(", #")}\nRecommended checks:\n• ${call.rca.checks.join("\n• ")}`);
     }
   }
 

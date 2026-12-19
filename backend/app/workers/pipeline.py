@@ -211,22 +211,8 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
             sip_call_db_id: uuid.UUID | None = None
             if sip_msg:
                 icid = sip_msg.icid_value
-                # Unique call resolution: prefer sip.icid_value (P-Charging-Vector) across B2BUA legs,
-                # transitively merging any matching Call-ID legs into one unique call.
-                key = None
-                if icid and icid in icid_to_key:
-                    key = icid_to_key[icid]
-                elif sip_msg.call_id in call_id_to_key:
-                    key = call_id_to_key[sip_msg.call_id]
-                elif icid:
-                    key = f"icid:{icid}"
-                else:
-                    key = f"cid:{sip_msg.call_id}"
-
-                if icid and key != f"icid:{icid}" and key in call_accs and not call_accs[key].icid_value:
-                    # Upgrade earlier Call-ID-only leg with discovered ICID
-                    call_accs[key].icid_value = icid
-                    icid_to_key[icid] = key
+                # Unique call resolution by SIP Call-ID (keeping sip.icid_value for cross-leg correlation)
+                key = sip_msg.call_id
 
                 acc = call_accs.get(key)
                 if acc is None:
@@ -237,6 +223,8 @@ def process_capture_streaming(capture_id: uuid.UUID, db: Session, settings: Sett
                     )
                     call_accs[key] = acc
 
+                if icid and not acc.icid_value:
+                    acc.icid_value = icid
                 call_id_to_key[sip_msg.call_id] = key
                 if icid:
                     icid_to_key[icid] = key
