@@ -696,7 +696,7 @@
         <!-- From Number -> To Number Call Attempt Rollup Summary -->
         <div class="card">
           <div class="card-header">
-            <div class="card-title">Call Summary by From Number → To Number (Attempts, Success, Failed &amp; Why Failed)</div>
+            <div class="card-title">Call Summary by From → To Number, matched on last 5 digits (Attempts, Success, Failed &amp; Why Failed)</div>
           </div>
           <div class="table-wrap" style="max-height:210px;">
             <table>
@@ -721,7 +721,7 @@
 
         <div class="card">
           <div class="card-header">
-            <div class="card-title">Unique Call Trace Summary (Grouped by Unique <code>Call-ID</code>)</div>
+            <div class="card-title">Unique Call Trace Summary (Grouped by <code>Call-ID</code> + <code>sip.icid_value</code>)</div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <select id="call-scope-filter" class="select" onchange="renderCallsSummary()">
                 <option value="calls_only">Voice / Session Calls Only (INVITE)</option>
@@ -1607,14 +1607,78 @@ function parseUris(val) {
   const telMatch = (val || "").match(/(tel:[^>;\s]+)/i);
   let sipUri = sipMatch ? sipMatch[1] : "";
   let telUri = telMatch ? telMatch[1] : "";
-  if (!telUri && sipUri) {
-    const msisdn = sipUri.match(/sips?:(\+?[0-9]{5,18})(?:@|;|$)/i);
-    if (msisdn) telUri = `tel:${msisdn[1]}`;
-  }
-  const numSource = telUri || sipUri || val || "";
-  const numMatch = numSource.match(/(?:tel:|sips?:)(\+?[0-9]{3,18})/i);
-  const cleanNum = numMatch ? numMatch[1] : "";
+  // A SIP URI carries a phone number only in its user part (before "@"), so host/IP digits are never read as a number
+  const telNum = ((val || "").match(/tel:(\+?[0-9().-]+)/i) || [])[1];
+  const sipNum = ((val || "").match(/sips?:(\+?[0-9().-]+)(?:;[^@>\s]*)?@/i) || [])[1];
+  const cleanNum = (telNum || sipNum || "").replace(/[().-]/g, "");
+  if (!telUri && sipNum) telUri = `tel:${cleanNum}`;
   return { sipUri, telUri, cleanNum };
+}
+
+// Matching key for From/To numbers: last 5 digits (shorter numbers are used whole; non-numeric URIs are left as is)
+function phoneKey(num) {
+  const s = String(num || "-");
+  return /^\+?[0-9]+$/.test(s) ? s.replace("+", "").slice(-5) : s.toLowerCase();
+}
+
+// One call = all SIP messages linked by Call-ID or by sip.icid_value (B2BUA legs change Call-ID but keep the ICID)
+function groupSipCalls(sipPkts) {
+  const parent = new Map();
+  const find = k => {
+    if (!parent.has(k)) parent.set(k, k);
+    while (parent.get(k) !== k) { parent.set(k, parent.get(parent.get(k))); k = parent.get(k); }
+    return k;
+  };
+  for (const p of sipPkts) {
+    const root = find(`c:${p.callId}`);
+    if (p.icidValue) parent.set(find(`i:${p.icidValue}`), root);
+  }
+  const groups = new Map();
+  for (const p of sipPkts) {
+    const k = find(`c:${p.callId}`);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  }
+  return Array.from(groups.values());
+}
+
+const isInitialInvite = p => p.isRequest && p.method === "INVITE" && !/;\s*tag=/i.test(p.headersMap["to"] || "");
+
+function buildCall(events) {
+  // From/To come from the first initial INVITE; later in-dialog requests can run in the reverse direction
+  const first = events.find(isInitialInvite)
+    || events.find(p => p.isRequest && p.method === "INVITE")
+    || events.find(p => p.isRequest)
+    || events[0];
+  const h = first.headersMap;
+  const fromParsed = parseUris(h["from"]);
+  const paiParsed = parseUris(first.isRequest ? h["p-asserted-identity"] : "");
+  const reqUriParsed = parseUris(first.isRequest ? first.startLine : "");
+  const toParsed = parseUris(h["to"]);
+  const pCalledParsed = parseUris(h["p-called-party-id"]);
+  const hasInvite = events.some(p => p.isRequest && p.method === "INVITE");
+
+  return {
+    id: first.callId,
+    uniqueLabel: first.callId,
+    icidValue: (events.find(p => p.icidValue) || {}).icidValue || "",
+    icids: new Set(),
+    callId: first.callId,
+    callIds: new Set([first.callId]),
+    cseqs: new Set(), contacts: new Set(), panis: new Set(), recordRoutes: new Set(), vias: new Set(),
+    routes: new Set(), expiresVals: new Set(), pcvs: new Set(), pais: new Set(), reasons: new Set(),
+    sdpSnippets: new Set(), sipEvents: [], nodeIps: new Set(),
+    initialMethod: hasInvite ? "INVITE" : (first.method || (first.cseq ? first.cseq.split(/\s+/).pop()?.toUpperCase() : "")),
+    fromNumber: paiParsed.cleanNum || fromParsed.cleanNum || (paiParsed.sipUri || fromParsed.sipUri || "-"),
+    toNumber: reqUriParsed.cleanNum || toParsed.cleanNum || pCalledParsed.cleanNum || (reqUriParsed.sipUri || toParsed.sipUri || "-"),
+    fromSipUri: paiParsed.sipUri || fromParsed.sipUri || "-",
+    toSipUri: toParsed.sipUri || reqUriParsed.sipUri || "-",
+    fromTelUri: paiParsed.telUri || fromParsed.telUri || "-",
+    toTelUri: toParsed.telUri || reqUriParsed.telUri || "-",
+    impu: paiParsed.sipUri || fromParsed.sipUri || "",
+    impi: "",
+    sourceIp: first.srcIp
+  };
 }
 
 function recomputeAnalysisIncremental() {
@@ -1630,59 +1694,18 @@ function runFullAnalysis(filename) {
   const callMap = new Map();
   const diamMap = new Map();
 
+  for (const events of groupSipCalls(pkts.filter(p => p.protocol === "SIP"))) {
+    const call = buildCall(events);
+    for (const p of events) callMap.set(p.callId, call);
+  }
+
   for (const p of pkts) {
     if (p.protocol === "SIP") {
-      // Unique key is strictly SIP Call-ID
-      const uniqueKey = p.callId;
-
-      if (!callMap.has(uniqueKey)) {
-        const fromParsed = parseUris(p.headersMap["from"] || p.headersMap["f"]);
-        const paiParsed = parseUris(p.headersMap["p-asserted-identity"]);
-        const reqUriParsed = parseUris(p.isRequest ? p.startLine : "");
-        const toParsed = parseUris(p.headersMap["to"] || p.headersMap["t"]);
-        const pCalledParsed = parseUris(p.headersMap["p-called-party-id"]);
-        const authUser = ((p.headersMap["authorization"] || "").match(/username="([^"]+)"/i) || [])[1] || "";
-
-        const fromNum = paiParsed.cleanNum || fromParsed.cleanNum || (paiParsed.sipUri || fromParsed.sipUri || "-");
-        const toNum = reqUriParsed.cleanNum || toParsed.cleanNum || pCalledParsed.cleanNum || (reqUriParsed.sipUri || toParsed.sipUri || "-");
-
-        callMap.set(uniqueKey, {
-          id: uniqueKey,
-          uniqueLabel: p.callId,
-          icidValue: p.icidValue || "",
-          callId: p.callId,
-          callIds: new Set([p.callId]),
-          cseqs: new Set(),
-          contacts: new Set(),
-          panis: new Set(),
-          recordRoutes: new Set(),
-          vias: new Set(),
-          routes: new Set(),
-          expiresVals: new Set(),
-          pcvs: new Set(),
-          pais: new Set(),
-          reasons: new Set(),
-          sdpSnippets: new Set(),
-          sipEvents: [],
-          nodeIps: new Set(),
-          initialMethod: p.method || (p.cseq ? p.cseq.split(/\s+/).pop()?.toUpperCase() : ""),
-          fromNumber: fromNum,
-          toNumber: toNum,
-          fromSipUri: paiParsed.sipUri || fromParsed.sipUri || "-",
-          toSipUri: toParsed.sipUri || reqUriParsed.sipUri || "-",
-          fromTelUri: paiParsed.telUri || fromParsed.telUri || "-",
-          toTelUri: toParsed.telUri || reqUriParsed.telUri || "-",
-          impu: paiParsed.sipUri || fromParsed.sipUri || "",
-          impi: authUser,
-          sourceIp: p.srcIp
-        });
-      }
-
-      const c = callMap.get(uniqueKey);
+      const c = callMap.get(p.callId);
       c.sipEvents.push(p);
+      c.callIds.add(p.callId);
+      if (p.icidValue) c.icids.add(p.icidValue);
       c.nodeIps.add(p.srcIp); c.nodeIps.add(p.dstIp);
-      if (!c.initialMethod && p.method) c.initialMethod = p.method;
-      if (p.icidValue && !c.icidValue) c.icidValue = p.icidValue;
       if (p.cseq) c.cseqs.add(p.cseq);
       if (p.contact) c.contacts.add(p.contact);
       if (p.pani) c.panis.add(p.pani);
@@ -1695,17 +1718,6 @@ function runFullAnalysis(filename) {
       if (p.headersMap["reason"]) c.reasons.add(p.headersMap["reason"]);
       if (p.sdpBody) {
         p.sdpBody.split(/\r?\n/).filter(l => /^(c=|m=|a=rtpmap|a=send|a=recv|a=inactive)/.test(l.trim())).forEach(l => c.sdpSnippets.add(l.trim()));
-      }
-      // Enrich From/To URIs & Numbers if later packet carries P-Asserted-Identity or INVITE Request-URI
-      const paiL = parseUris(p.headersMap["p-asserted-identity"]);
-      if (paiL.sipUri && c.fromSipUri === "-") c.fromSipUri = paiL.sipUri;
-      if (paiL.telUri && c.fromTelUri === "-") c.fromTelUri = paiL.telUri;
-      if (paiL.cleanNum && (!c.fromNumber || c.fromNumber === "-")) c.fromNumber = paiL.cleanNum;
-      if (p.isRequest && p.method === "INVITE") {
-        const invUri = parseUris(p.startLine);
-        if (invUri.cleanNum) c.toNumber = invUri.cleanNum;
-        if (invUri.telUri && c.toTelUri === "-") c.toTelUri = invUri.telUri;
-        if (invUri.sipUri && c.toSipUri === "-") c.toSipUri = invUri.sipUri;
       }
       if (!c.impi) {
         const au = ((p.headersMap["authorization"] || "").match(/username="([^"]+)"/i) || [])[1] || "";
@@ -1734,7 +1746,7 @@ function runFullAnalysis(filename) {
   const diamList = Array.from(diamMap.values());
   STATE.diamTxs = diamList;
 
-  STATE.calls = Array.from(callMap.values()).map(c => {
+  STATE.calls = Array.from(new Set(callMap.values())).map(c => {
     const corrDiam = [];
     for (const d of diamList) {
       let matchMethod = null;
@@ -1775,33 +1787,33 @@ function diagnoseCall(call, combined, diam) {
   else if (allTxt.includes("3gpp-e-utran") || allTxt.includes("3gpp-nr")) procedure = "VoLTE";
 
   const resps = sipEvs.filter(e => !e.isRequest && e.responseCode !== null);
-  const initResps = resps.filter(r => {
-    const cm = (r.cseq || "").split(/\s+/).pop()?.toUpperCase() || "";
-    return cm === initM || (!cm && resps.length > 0);
-  });
-  const targetResps = initResps.length ? initResps : resps;
+  const methodResps = resps.filter(r => ((r.cseq || "").split(/\s+/).pop()?.toUpperCase() || "") === initM);
+  // The caller-facing leg decides the outcome when it has a final response; otherwise use every leg
+  const primaryResps = methodResps.filter(r => r.callId === call.callId);
+  const targetResps = primaryResps.some(r => r.responseCode >= 200) ? primaryResps : methodResps;
 
   // Detect if a 401/407 auth challenge was legitimately retried and succeeded with 2xx
   const hasInit2xx = targetResps.some(r => r.responseCode >= 200 && r.responseCode < 300);
   const hasFollowupAuthReq = sipEvs.filter(e => e.isRequest && e.method === initM).length > 1;
+  const isAnsweredChallenge = r => (r.responseCode === 401 || r.responseCode === 407) && hasFollowupAuthReq && hasInit2xx;
 
-  // Collect ALL negative SIP responses (4xx, 5xx, 6xx) across the dialog
+  // Negative SIP responses (4xx, 5xx, 6xx), one per code and method: retransmissions and B2BUA legs repeat them
+  const seenNeg = new Set();
   const negativeResponses = resps.filter(r => {
-    if (r.responseCode < 400) return false;
-    if ((r.responseCode === 401 || r.responseCode === 407) && hasFollowupAuthReq && hasInit2xx) return false;
+    if (r.responseCode < 400 || isAnsweredChallenge(r)) return false;
+    const key = `${r.responseCode}|${(r.cseq || "").split(/\s+/).pop()}`;
+    if (seenNeg.has(key)) return false;
+    seenNeg.add(key);
     return true;
   });
 
-  const initNegResp = targetResps.find(r => {
-    if (r.responseCode < 400) return false;
-    if ((r.responseCode === 401 || r.responseCode === 407) && hasFollowupAuthReq && hasInit2xx) return false;
-    return true;
-  });
   const init2xxResp = [...targetResps].reverse().find(r => r.responseCode >= 200 && r.responseCode < 300);
-  const finalResp = initNegResp || init2xxResp || [...targetResps].reverse().find(r => r.responseCode >= 200);
+  // Once answered, a later rejected re-INVITE is a mid-dialog error, not a failed call
+  const initNegResp = init2xxResp ? undefined : [...targetResps].reverse().find(r => r.responseCode >= 400);
+  const finalResp = init2xxResp || initNegResp || [...targetResps].reverse().find(r => r.responseCode >= 200);
 
   let state = "INCOMPLETE";
-  if (init2xxResp && !initNegResp) {
+  if (init2xxResp) {
     state = "SUCCESS";
   } else if (initNegResp) {
     const c = initNegResp.responseCode;
@@ -1877,7 +1889,7 @@ function diagnoseCall(call, combined, diam) {
   let whySummary = "Call completed normally (200 OK)";
   if (state !== "SUCCESS") {
     if (negativeResponses.length) {
-      const nr = negativeResponses[0];
+      const nr = negativeResponses.find(n => n.responseCode === code) || negativeResponses[0];
       whySummary = `${nr.responseCode} ${nr.reasonPhrase} from ${nr.srcName} (#${nr.frame})` +
         (kbItem ? ` — ${kbItem.meaning}` : "") +
         (call.reasons?.size ? ` [${Array.from(call.reasons)[0]}]` : "");
@@ -1980,12 +1992,14 @@ function renderCallsSummary() {
   // From Number -> To Number Rollup Table
   const pairMap = new Map();
   for (const c of scopedBase) {
-    const pk = `${c.fromNumber} -> ${c.toNumber}`;
+    const pk = `${phoneKey(c.fromNumber)} -> ${phoneKey(c.toNumber)}`;
     if (!pairMap.has(pk)) {
-      pairMap.set(pk, { from: c.fromNumber, to: c.toNumber, attempts: 0, ok: 0, fail: 0, negCodes: new Set(), nodes: new Set(), whys: new Set() });
+      pairMap.set(pk, { from: new Set(), to: new Set(), attempts: 0, ok: 0, fail: 0, negCodes: new Set(), nodes: new Set(), whys: new Set() });
     }
     const row = pairMap.get(pk);
     row.attempts++;
+    row.from.add(c.fromNumber);
+    row.to.add(c.toNumber);
     if (c.state === "SUCCESS") row.ok++;
     else {
       row.fail++;
@@ -1998,8 +2012,8 @@ function renderCallsSummary() {
   }
   document.getElementById("number-pair-summary-body").innerHTML = Array.from(pairMap.values()).map(r => `
     <tr class="${r.fail > 0 ? "row-err" : ""}">
-      <td class="mono" style="font-weight:700;">${esc(r.from)}</td>
-      <td class="mono" style="font-weight:700;">${esc(r.to)}</td>
+      <td class="mono" style="font-weight:700;">${esc(Array.from(r.from).join(", "))}</td>
+      <td class="mono" style="font-weight:700;">${esc(Array.from(r.to).join(", "))}</td>
       <td style="font-weight:700;">${r.attempts}</td>
       <td><span class="badge b-ok">${r.ok}</span></td>
       <td><span class="badge ${r.fail>0?"b-err":"b-proto"}">${r.fail}</span></td>
@@ -2016,7 +2030,7 @@ function renderCallsSummary() {
     else if (st && st !== "FAILED_ANY" && c.state !== st) return false;
     if (q) {
       const negTxt = (c.negativeResponses || []).map(n => `${n.responseCode} ${n.reasonPhrase}`).join(" ");
-      const hay = `${c.callId} ${c.icidValue} ${c.fromNumber} ${c.toNumber} ${c.fromSipUri} ${c.toSipUri} ${c.fromTelUri} ${c.toTelUri} ${negTxt} ${c.whySummary} ${Array.from(c.contacts).join(" ")} ${Array.from(c.panis).join(" ")}`.toLowerCase();
+      const hay = `${Array.from(c.callIds).join(" ")} ${Array.from(c.icids).join(" ")} ${c.fromNumber} ${c.toNumber} ${c.fromSipUri} ${c.toSipUri} ${c.fromTelUri} ${c.toTelUri} ${negTxt} ${c.whySummary} ${Array.from(c.contacts).join(" ")} ${Array.from(c.panis).join(" ")}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -2031,7 +2045,7 @@ function renderCallsSummary() {
     const negList = (c.negativeResponses || []).map(n => `${n.responseCode} ${n.reasonPhrase} (#${n.frame})`).join(", ") || "-";
     return `
     <tr onclick="selectCallForInspection('${escAttr(c.id)}')" class="${c.id === STATE.selectedCallId ? "selected" : ""} ${c.state !== "SUCCESS" ? "row-err" : ""}">
-      <td class="mono" style="color:var(--att-blue);font-weight:700;">${esc(c.callId)}</td>
+      <td class="mono" style="color:var(--att-blue);font-weight:700;">${Array.from(c.callIds).map(esc).join("<br>")}</td>
       <td>${esc(c.procedure)}</td>
       <td class="mono" style="font-weight:700;">${esc(c.fromNumber)}</td>
       <td class="mono" style="font-weight:700;">${esc(c.toNumber)}</td>
@@ -2041,7 +2055,7 @@ function renderCallsSummary() {
       <td class="mono" style="color:var(--err-fg);font-weight:700;">${esc(negList)}</td>
       <td style="min-width:220px;">${esc(c.whySummary)}</td>
       <td style="font-weight:700;color:var(--err-fg);">${esc(c.failureNodeName || "-")}</td>
-      <td class="mono">${esc(c.icidValue || "-")}</td>
+      <td class="mono">${Array.from(c.icids).map(esc).join("<br>") || "-"}</td>
       <td class="mono" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(hdrSummary)}">${esc(hdrSummary)}</td>
       <td class="mono" style="max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escAttr(cseqList)}">${esc(cseqList)}</td>
     </tr>`;
