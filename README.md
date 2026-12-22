@@ -1,3 +1,29 @@
+# vijayshark
+
+A browser-based analyser for IMS captures (SIP, Diameter and related protocols). The app is in `web-app/index.html` and needs no Docker.
+
+## Run it
+
+- **Analyse a capture file:** open `web-app/index.html` in a browser and import a `.pcap`, `.pcapng` or `.cap` file.
+- **Live capture (Windows):** install Python 3.10 or later, double-click `launch-vijayshark.bat`, then use http://127.0.0.1:8766. Wireshark/TShark is used if installed; without it, run the launcher as Administrator.
+
+## How calls are counted
+
+- SIP messages that share a `Call-ID` or a `sip.icid_value` (from `P-Charging-Vector`) form one call, so B2BUA legs are counted once.
+- The From → To summary matches numbers on their **last 5 digits**. Two subscribers with the same last 5 digits share a row, which lists the full numbers.
+- From and To come from the first initial `INVITE`.
+- A call with a successful answer stays `SUCCESS` even if a later re-`INVITE` is rejected.
+- Each negative response code is counted once per call and method.
+
+## Known limits
+
+- Legs with different `Call-ID`s and no `sip.icid_value` are counted as separate calls.
+- TCP streams are not reassembled: only the first SIP message in each TCP segment is read.
+
+---
+
+The rest of this file describes the separate server platform (`backend/`, `frontend/`, `deploy/`). The call-counting rules above apply to the web app only.
+
 # IMS Copilot
 
 **Enterprise-Grade Streaming IMS/VoLTE/VoWiFi PCAP Troubleshooting & Root Cause Analysis Platform**
