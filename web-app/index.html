@@ -1609,7 +1609,7 @@ function parseUris(val) {
   let telUri = telMatch ? telMatch[1] : "";
   // A SIP URI carries a phone number only in its user part (before "@"), so host/IP digits are never read as a number
   const telNum = ((val || "").match(/tel:(\+?[0-9().-]+)/i) || [])[1];
-  const sipNum = ((val || "").match(/sips?:(\+?[0-9().-]+)(?:;[^@>\s]*)?@/i) || [])[1];
+  const sipNum = ((val || "").match(/sips?:([+*#0-9().-]+)(?:;[^@>\s]*)?@/i) || [])[1];
   const cleanNum = (telNum || sipNum || "").replace(/[().-]/g, "");
   if (!telUri && sipNum) telUri = `tel:${cleanNum}`;
   return { sipUri, telUri, cleanNum };
@@ -1618,7 +1618,7 @@ function parseUris(val) {
 // Matching key for From/To numbers: last 5 digits (shorter numbers are used whole; non-numeric URIs are left as is)
 function phoneKey(num) {
   const s = String(num || "-");
-  return /^\+?[0-9]+$/.test(s) ? s.replace("+", "").slice(-5) : s.toLowerCase();
+  return /^[+*#0-9]+$/.test(s) ? s.replace(/[^0-9]/g, "").slice(-5) : s.toLowerCase();
 }
 
 // One call = all SIP messages linked by Call-ID or by sip.icid_value (B2BUA legs change Call-ID but keep the ICID)
@@ -1640,6 +1640,44 @@ function groupSipCalls(sipPkts) {
     groups.get(k).push(p);
   }
   return Array.from(groups.values());
+}
+
+// Legs with no shared ID are the same call when From and To match on the last 5 digits and the second INVITE
+// arrives while the first is still being set up. A redial starts after the first attempt ended, so it stays separate.
+const SETUP_WINDOW_SEC = 32; // SIP Timer B
+
+function mergeParallelLegs(groups) {
+  const merged = [];
+  const open = new Map();
+  for (const events of groups.sort((a, b) => a[0].frame - b[0].frame)) {
+    const invite = events.find(isInitialInvite);
+    const call = invite && buildCall(events);
+    const from = call && phoneKey(call.fromNumber), to = call && phoneKey(call.toNumber);
+    if (!invite || !/^[0-9]+$/.test(from) || !/^[0-9]+$/.test(to)) { merged.push({ events }); continue; }
+    const key = `${from}>${to}`;
+    const prev = open.get(key);
+    if (prev && invite.frame < prev.endFrame && invite.tsSec - prev.startSec <= SETUP_WINDOW_SEC) {
+      prev.events = prev.events.concat(events).sort((a, b) => a.frame - b.frame);
+      prev.byNumber = true;
+      continue;
+    }
+    const final = events.find(p => !p.isRequest && p.responseCode >= 200 && p.responseCode !== 401 && p.responseCode !== 407 && /INVITE\s*$/i.test(p.cseq));
+    const entry = { events, startSec: invite.tsSec, endFrame: final ? final.frame : Infinity };
+    open.set(key, entry);
+    merged.push(entry);
+  }
+  return merged;
+}
+
+// Show one form per subscriber: prefixed copies share the last 10 digits, so prefer "+..." and then the shortest
+function displayNumbers(nums) {
+  const best = new Map();
+  const rank = n => (n.startsWith("+") ? 0 : 1000) + n.length;
+  for (const n of nums) {
+    const k = /^[+*#0-9]+$/.test(n) ? n.replace(/[^0-9]/g, "").slice(-10) : n;
+    if (!best.has(k) || rank(n) < rank(best.get(k))) best.set(k, n);
+  }
+  return Array.from(best.values()).join(", ");
 }
 
 const isInitialInvite = p => p.isRequest && p.method === "INVITE" && !/;\s*tag=/i.test(p.headersMap["to"] || "");
@@ -1694,8 +1732,15 @@ function runFullAnalysis(filename) {
   const callMap = new Map();
   const diamMap = new Map();
 
-  for (const events of groupSipCalls(pkts.filter(p => p.protocol === "SIP"))) {
+  for (const { events, byNumber } of mergeParallelLegs(groupSipCalls(pkts.filter(p => p.protocol === "SIP")))) {
     const call = buildCall(events);
+    call.matchedByNumber = !!byNumber;
+    // Use the cleanest form of each number seen on any initial INVITE of this call
+    for (const leg of events.filter(isInitialInvite).map(p => buildCall([p]))) {
+      for (const f of ["fromNumber", "toNumber"]) {
+        if (phoneKey(leg[f]) === phoneKey(call[f])) call[f] = displayNumbers([call[f], leg[f]]).split(", ")[0];
+      }
+    }
     for (const p of events) callMap.set(p.callId, call);
   }
 
@@ -2012,8 +2057,8 @@ function renderCallsSummary() {
   }
   document.getElementById("number-pair-summary-body").innerHTML = Array.from(pairMap.values()).map(r => `
     <tr class="${r.fail > 0 ? "row-err" : ""}">
-      <td class="mono" style="font-weight:700;">${esc(Array.from(r.from).join(", "))}</td>
-      <td class="mono" style="font-weight:700;">${esc(Array.from(r.to).join(", "))}</td>
+      <td class="mono" style="font-weight:700;">${esc(displayNumbers(r.from))}</td>
+      <td class="mono" style="font-weight:700;">${esc(displayNumbers(r.to))}</td>
       <td style="font-weight:700;">${r.attempts}</td>
       <td><span class="badge b-ok">${r.ok}</span></td>
       <td><span class="badge ${r.fail>0?"b-err":"b-proto"}">${r.fail}</span></td>
@@ -2045,7 +2090,7 @@ function renderCallsSummary() {
     const negList = (c.negativeResponses || []).map(n => `${n.responseCode} ${n.reasonPhrase} (#${n.frame})`).join(", ") || "-";
     return `
     <tr onclick="selectCallForInspection('${escAttr(c.id)}')" class="${c.id === STATE.selectedCallId ? "selected" : ""} ${c.state !== "SUCCESS" ? "row-err" : ""}">
-      <td class="mono" style="color:var(--att-blue);font-weight:700;">${Array.from(c.callIds).map(esc).join("<br>")}</td>
+      <td class="mono" style="color:var(--att-blue);font-weight:700;">${Array.from(c.callIds).map(esc).join("<br>")}${c.matchedByNumber ? "<br><small>legs matched by number + time</small>" : ""}</td>
       <td>${esc(c.procedure)}</td>
       <td class="mono" style="font-weight:700;">${esc(c.fromNumber)}</td>
       <td class="mono" style="font-weight:700;">${esc(c.toNumber)}</td>
