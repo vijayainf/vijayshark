@@ -9,15 +9,15 @@ A browser-based analyser for IMS captures (SIP, Diameter and related protocols).
 
 ## How calls are counted
 
-- SIP messages that share a `Call-ID` or a `sip.icid_value` (from `P-Charging-Vector`) form one call, so B2BUA legs are counted once.
-- The From → To summary matches numbers on their **last 5 digits**. Two subscribers with the same last 5 digits share a row, which lists the full numbers.
+- SIP messages that share a `Call-ID` or a `sip.icid_value` (from `P-Charging-Vector`) form one call, so B2BUA legs are counted once. Legs without a shared ID are also joined when From and To match on the last 5 digits and the second `INVITE` arrives while the first is still being set up (within 32 seconds).
+- The From → To summary matches numbers on their **last 5 digits**. Two subscribers with the same last 5 digits share a row. Prefixed forms of one number (same last 10 digits) are shown once; different numbers are all listed.
 - From and To come from the first initial `INVITE`.
 - A call with a successful answer stays `SUCCESS` even if a later re-`INVITE` is rejected.
 - Each negative response code is counted once per call and method.
 
 ## Known limits
 
-- Legs with different `Call-ID`s and no `sip.icid_value` are counted as separate calls.
+- Two real calls between the same numbers that are set up at the same moment are counted as one.
 - TCP streams are not reassembled: only the first SIP message in each TCP segment is read.
 
 ---
